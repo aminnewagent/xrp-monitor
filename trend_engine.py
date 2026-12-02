@@ -317,6 +317,8 @@ def score_at(df: pd.DataFrame, swings_h, swings_l, t: int,
             'ema': round(s1, 2), 'struct': round(s2, 2), 'supertrend': round(s3, 0),
             'adx': round(s4, 2), 'cvd': round(s5, 2), 'rsi': round(s6, 2),
         },
+        'last_swing_high': (sh[-1][1] if sh else None),
+        'last_swing_low': (sl[-1][1] if sl else None),
         'detail': {
             'adx': None if pd.isna(adx) else int(round(float(adx))),
             'di_dom': None if (pd.isna(pdi) or pd.isna(mdi)) else ('+' if pdi > mdi else '-'),
