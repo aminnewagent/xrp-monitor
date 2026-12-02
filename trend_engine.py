@@ -62,7 +62,7 @@ CHOP_RANGE_LEVEL = 61.8   # بالای این = رژیم رنج
 NEUTRAL_ATR_BAND = 1.0    # خنثی یعنی |حرکت ۲ کندل| < 1×ATR
 CALIB_FILE = 'calibration.json'
 
-DIR_FA = {'UP': 'صعودی 🔼', 'DOWN': 'نزولی 🔽', 'NEUTRAL': 'خنثی/رنج ⚖️'}
+DIR_FA = {'UP': 'صعودی 🔼', 'DOWN': 'نزولی 🔽', 'NEUTRAL': 'بدون جهت مشخص'}
 
 
 # ============================================================
@@ -262,16 +262,12 @@ def score_at(df: pd.DataFrame, swings_h, swings_l, t: int,
     adx, pdi, mdi = row['adx'], row['plus_di'], row['minus_di']
     if pd.isna(adx) or adx < 20:
         s4 = 0.0
-        adx_txt = f"ADX={adx:.0f} (روند ضعیف)" if not pd.isna(adx) else "ADX=NA"
     else:
         s4 = float(np.sign(pdi - mdi)) * min(1.0, adx / 50.0)
-        adx_txt = f"ADX={adx:.0f} ({'+' if pdi > mdi else '-'}DI غالب)"
 
     # --- CVD ---
     cvd = row['cvd_ratio']
     s5 = float(np.clip(cvd * 3, -1, 1)) if not pd.isna(cvd) else 0.0
-    cvd_txt = ('CVD: خریداران غالب' if s5 > 0.15 else
-               'CVD: فروشندگان غالب' if s5 < -0.15 else 'CVD: متعادل')
 
     # --- RSI ---
     rsi = row['rsi']
@@ -298,7 +294,9 @@ def score_at(df: pd.DataFrame, swings_h, swings_l, t: int,
     # --- رژیم ---
     chop = row['chop']
     is_range = (not pd.isna(chop)) and chop > CHOP_RANGE_LEVEL
-    regime_fa = 'رنج' if is_range else ('رونددار' if (not pd.isna(adx) and adx >= 20) else 'ضعیف')
+    regime_fa = ('بازار رنج — قیمت در محدوده افقی حرکت می‌کند' if is_range else
+                 ('روند فعال — بازار جهت‌دار حرکت می‌کند' if (not pd.isna(adx) and adx >= 20) else
+                  'بدون جهت روشن — نه روند قوی، نه رنج مشخص'))
 
     # --- درصد خام ---
     raw_conf = 50 + abs(score) * 50
@@ -319,7 +317,13 @@ def score_at(df: pd.DataFrame, swings_h, swings_l, t: int,
             'ema': round(s1, 2), 'struct': round(s2, 2), 'supertrend': round(s3, 0),
             'adx': round(s4, 2), 'cvd': round(s5, 2), 'rsi': round(s6, 2),
         },
-        'detail': f"{adx_txt} | {cvd_txt} | {struct_txt} | نوسان {atr_pct:.2f}%",
+        'detail': {
+            'adx': None if pd.isna(adx) else int(round(float(adx))),
+            'di_dom': None if (pd.isna(pdi) or pd.isna(mdi)) else ('+' if pdi > mdi else '-'),
+            'cvd': None if pd.isna(cvd) else ('buy' if s5 > 0.15 else ('sell' if s5 < -0.15 else 'flat')),
+            'struct': struct_txt,
+            'atr_pct': round(atr_pct, 2),
+        },
     }
 
 
