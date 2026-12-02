@@ -5,6 +5,12 @@ on:
     # هر 15 دقیقه - زمان‌بندی دقیق پیام‌ها داخل خود ربات است (به وقت تهران)
     - cron: '*/15 * * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: 'تست فوری: ارسال اجباری گزارش کامل (نادیده گرفتن ضدتکرار)'
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: trend-monitor
@@ -38,6 +44,10 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # اختیاری — اگر خالی باشد پیش‌فرض: سرمایه 1000 دلار، ریسک 1٪
+          TRADING_CAPITAL_USDT: ${{ secrets.TRADING_CAPITAL_USDT }}
+          RISK_PER_TRADE_PCT: ${{ secrets.RISK_PER_TRADE_PCT }}
+          FORCE: ${{ github.event.inputs.force }}
         run: python monitor_action.py
 
       - name: Commit monitor state
