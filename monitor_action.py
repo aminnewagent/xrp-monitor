@@ -9,6 +9,11 @@ Monitor Action - Tehran-scheduled trend reports to Telegram
   - هر ۱ ساعت                    → 1H + 15m
   - هر وقت روند هر تایم‌فریم عوض شد → هشدار فوری «تغییر روند» (کول‌داون ۲ ساعت per تایم‌فریم)
 
+اصول نگارش پیام (بازطراحی به درخواست کاربر):
+  - زبان فارسی ساده، بدون اصطلاح فنی بی‌توضیح
+  - هر عدد با توضیح یک‌جمله‌ای معنی‌اش
+  - فاصله بین بخش‌ها + جداکننده + بخش‌بندی بلندمدت/کوتاه‌مدت
+
 زمان‌بندی داخلی است (نه کرون جدا) → در برابر تأخیر GitHub Actions مقاوم است:
 state در monitor_state.json ذخیره و توسط workflow کامیت می‌شود.
 
@@ -45,9 +50,26 @@ FOUR_HOURS = (0, 4, 8, 12, 16, 20)  # اسلات‌های ۴ ساعته تهرا
 
 FA_DIGITS = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
 
+# ---------- اجزای ثابت پیام ----------
+DIV = '─────────────────'
+FOOTER = ('ℹ️ درصدها آمار عملکرد گذشته همین سیستم در وضعیت‌های مشابه است '
+          '(بررسی دو کندل بعد) — آمار است، نه تضمین آینده.')
+TF_ICON = {'1w': '📅', '1d': '📅', '4h': '⏱', '1h': '⏱', '15m': '⏱'}
+WEEKDAY_FA = {'Monday': 'دوشنبه', 'Tuesday': 'سه‌شنبه', 'Wednesday': 'چهارشنبه',
+              'Thursday': 'پنجشنبه', 'Friday': 'جمعه', 'Saturday': 'شنبه',
+              'Sunday': 'یکشنبه'}
+CVD_PLAIN = {'buy': 'خریداران غالب‌اند', 'sell': 'فروشندگان غالب‌اند',
+             'flat': 'خرید و فروش متعادل است'}
+
+
+def fa(x) -> str:
+    """تبدیل ارقام لاتین به فارسی"""
+    return str(x).translate(FA_DIGITS)
+
 
 def fmt_time(dt) -> str:
-    return dt.strftime('%Y-%m-%d %H:%M').translate(FA_DIGITS)
+    wd = WEEKDAY_FA.get(dt.strftime('%A'), '')
+    return f'{wd} {dt.strftime("%Y-%m-%d")} | ساعت {dt.strftime("%H:%M").translate(FA_DIGITS)}'
 
 
 # ============================================================
@@ -94,98 +116,159 @@ def save_state(state: dict):
 
 
 # ============================================================
-# فرمت یک خط تایم‌فریم
+# بلوک‌های متن
 # ============================================================
-def tf_line(tf: str, sig: dict, prev_dir) -> str:
-    fa = TIMEFRAMES[tf]['fa']
-    icon = {'1w': '📅', '1d': '📅', '4h': '⏱', '1h': '⏱', '15m': '⏱'}[tf]
-    if 'error' in sig:
-        return f"{icon} {fa}: ⚠️ خطا در داده"
-    direction = sig['direction']
-    raw = sig['raw_conf']
-    calib = calibrated_conf(tf, direction, raw)
-    if calib:
-        conf, n, how = calib
-        conf_txt = f"اطمینان {conf:.0f}% (برد تاریخی n={n})"
+def conf_lines(tf: str, direction: str, raw_conf: float) -> list:
+    """درصد اطمینان + توضیح ساده اینکه این عدد واقعا یعنی چه."""
+    calib = calibrated_conf(tf, direction, raw_conf)
+    if calib is None:
+        return [
+            f'🎯 اطمینان (تخمینی): <b>{fa(int(round(raw_conf)))}٪</b>',
+            f'↳ بر اساس قدرت اندیکاتورها — آمار تاریخی کافی برای این تایم‌فریم هنوز نداریم',
+        ]
+    conf, n, how = calib
+    conf = int(round(conf))
+    if direction == 'UP':
+        outcome = 'قیمت بالا رفت'
+    elif direction == 'DOWN':
+        outcome = 'قیمت پایین رفت'
     else:
-        conf_txt = f"اطمینان {raw:.0f}%"
-    change = ''
-    if prev_dir and prev_dir != direction:
-        change = f" <b>🔁 تغییر از {DIR_FA.get(prev_dir, prev_dir)}</b>"
-    return (f"{icon} <b>{fa}</b>: {DIR_FA[direction]} | {conf_txt} | رژیم {sig['regime_fa']}{change}")
+        outcome = 'بازار کم‌نوسان ماند'
+    if how in ('جهت+بازه', 'جهت'):
+        expl = f'↳ در {fa(n)} وضعیت مشابه گذشته، در {fa(conf)}٪ موارد {outcome}'
+    else:
+        expl = f'↳ در {fa(n)} وضعیت گذشتهٔ این تایم‌فریم، در {fa(conf)}٪ موارد فراخوان سیستم درست بود'
+    return [
+        f'🎯 اطمینان: <b>{fa(conf)}٪</b>',
+        expl,
+    ]
 
 
-def detail_line(sig: dict) -> str:
+def detail_lines(detail: dict) -> list:
+    """جزئیات به زبان ساده (از ساختار جدید detail در trend_engine)."""
+    if not detail:
+        return []
+    out = []
+    adx_v = detail.get('adx')
+    if adx_v is not None:
+        dom = {'+': 'خریداران غالب', '-': 'فروشندگان غالب'}.get(detail.get('di_dom'))
+        if adx_v < 20:
+            out.append(f'▪ قدرت روند: {fa(adx_v)} از ۱۰۰ — روند ضعیف')
+        elif dom:
+            out.append(f'▪ قدرت روند: {fa(adx_v)} از ۱۰۰ ({dom})')
+        else:
+            out.append(f'▪ قدرت روند: {fa(adx_v)} از ۱۰۰')
+    cvd = detail.get('cvd')
+    if cvd:
+        out.append(f'▪ در معاملات واقعی بایننس فعلاً {CVD_PLAIN[cvd]}')
+    st = detail.get('struct')
+    if st and st != 'نامشخص':
+        out.append(f'▪ ساختار حرکت قیمت: {st}')
+    atr = detail.get('atr_pct')
+    if atr:
+        out.append(f'▪ دامنه نوسان معمول هر کندل: حدود {fa(round(atr, 1))}٪')
+    return out
+
+
+def tf_block(tf: str, sig: dict, prev_dir, show_detail=False) -> list:
+    """بلاک یک تایم‌فریم — چند خط خوانا به جای یک خط فشرده."""
+    fa_name = TIMEFRAMES[tf]['fa']
+    icon = TF_ICON[tf]
     if 'error' in sig:
-        return ''
-    return f"      <i>{sig['detail']}</i>"
+        return [f'{icon} <b>{fa_name}:</b> ⚠️ خطا در دریافت داده — در گزارش بعدی بررسی می‌شود']
+    direction = sig['direction']
+    lines = [f'{icon} <b>{fa_name}:</b> {DIR_FA[direction]}']
+    lines.extend(conf_lines(tf, direction, sig.get('raw_conf', 50)))
+    lines.append(f'▪ وضعیت بازار: {sig.get("regime_fa", "نامشخص")}')
+    if prev_dir and prev_dir != direction:
+        lines.append(f'⚠️ جهت نسبت به گزارش قبلی عوض شد: از {DIR_FA.get(prev_dir, prev_dir)} به {DIR_FA[direction]}')
+    if show_detail:
+        lines.extend(detail_lines(sig.get('detail')))
+    return lines
+
+
+def price_lines(price: dict) -> list:
+    if not price:
+        return []
+    ch = price['change_24h_pct']
+    arrow = '🟢' if ch >= 0 else '🔴'
+    word = 'رشد' if ch >= 0 else 'کاهش'
+    return [
+        f'💰 قیمت لحظه‌ای: <b>${price["last"]:.4f}</b>',
+        f'{arrow} نسبت به ۲۴ ساعت قبل: {word} {fa(abs(ch))}٪',
+    ]
 
 
 # ============================================================
 # ساخت پیام‌ها
 # ============================================================
 def build_full_report(signals, prev_dirs, now) -> str:
-    price = signals.get('price', {})
-    price_txt = ''
-    if price:
-        em = '🟢' if price['change_24h_pct'] >= 0 else '🔴'
-        price_txt = f"\n💰 قیمت: ${price['last']:.4f} ({em} {price['change_24h_pct']:+.2f}% ۲۴س)"
     lines = [
-        f"📊 <b>گزارش کامل روزانه — XRP/USDT</b>",
-        f"🕐 {fmt_time(now)} تهران | 🟢 مانیتور فعال",
+        '📊 <b>گزارش کامل روزانه — XRP/USDT</b>',
+        f'🗓 {fmt_time(now)}',
         '',
     ]
+    lines.extend(price_lines(signals.get('price', {})))
+    lines += ['', DIV, '<b>🔸 روند بلندمدت</b>', '']
     for tf in ('1w', '1d'):
-        lines.append(tf_line(tf, signals.get(tf, {'error': 1}), prev_dirs.get(tf)))
-        lines.append(detail_line(signals.get(tf, {})))
-    lines.append('')
+        lines.extend(tf_block(tf, signals.get(tf, {'error': 1}), prev_dirs.get(tf), show_detail=True))
+        lines.append('')
+    lines += [DIV, '<b>🔸 روند کوتاه‌مدت</b>', '']
     for tf in ('4h', '1h', '15m'):
-        lines.append(tf_line(tf, signals.get(tf, {'error': 1}), prev_dirs.get(tf)))
-    lines.append(price_txt)
-    lines.append('\n<i>درصدها = نرخ برد واقعی تاریخیِ فراخوان‌های مشابه (افق ۲ کندل)</i>')
+        lines.extend(tf_block(tf, signals.get(tf, {'error': 1}), prev_dirs.get(tf), show_detail=False))
+        lines.append('')
+    lines += [DIV, FOOTER]
     return '\n'.join(lines)
 
 
 def build_4h_report(signals, prev_dirs, now) -> str:
     lines = [
-        f"📊 <b>گزارش ۴ ساعته — XRP/USDT</b>",
-        f"🕐 {fmt_time(now)} تهران",
+        '📊 <b>گزارش ۴ ساعته — XRP/USDT</b>',
+        f'🗓 {fmt_time(now)}',
         '',
     ]
+    lines.extend(price_lines(signals.get('price', {})))
+    lines.append('')
     for tf in ('4h', '1h', '15m'):
-        lines.append(tf_line(tf, signals.get(tf, {'error': 1}), prev_dirs.get(tf)))
-    lines.append('\n<i>درصدها = نرخ برد واقعی تاریخیِ فراخوان‌های مشابه (افق ۲ کندل)</i>')
+        lines.extend(tf_block(tf, signals.get(tf, {'error': 1}), prev_dirs.get(tf), show_detail=False))
+        lines.append('')
+    lines.append(FOOTER)
     return '\n'.join(lines)
 
 
 def build_hourly_report(signals, prev_dirs, now) -> str:
     lines = [
-        f"⏱ <b>گزارش ساعتی — XRP/USDT</b>",
-        f"🕐 {fmt_time(now)} تهران",
+        '⏱ <b>گزارش ساعتی — XRP/USDT</b>',
+        f'🗓 {fmt_time(now)}',
         '',
     ]
     for tf in ('1h', '15m'):
-        lines.append(tf_line(tf, signals.get(tf, {'error': 1}), prev_dirs.get(tf)))
-        lines.append(detail_line(signals.get(tf, {})))
-    lines.append('\n<i>درصدها = نرخ برد واقعی تاریخیِ فراخوان‌های مشابه (افق ۲ کندل)</i>')
+        lines.extend(tf_block(tf, signals.get(tf, {'error': 1}), prev_dirs.get(tf), show_detail=(tf == '1h')))
+        lines.append('')
+    lines.append(FOOTER)
     return '\n'.join(lines)
 
 
 def build_flip_alert(signals, tf, prev_dir, now) -> str:
     sig = signals.get(tf, {})
-    fa = TIMEFRAMES[tf]['fa']
+    fa_name = TIMEFRAMES[tf]['fa']
     direction = sig.get('direction', '?')
-    raw = sig.get('raw_conf', 50)
-    calib = calibrated_conf(tf, direction, raw)
-    conf_txt = f"{calib[0]:.0f}%" if calib else f"{raw:.0f}%"
-    price = signals.get('price', {})
-    p = f" | 💰 ${price['last']:.4f}" if price else ''
-    return (
-        f"🔁 <b>تغییر روند — XRP/USDT</b>\n"
-        f"⏱ {fa}: {DIR_FA.get(prev_dir, prev_dir)} → <b>{DIR_FA.get(direction, direction)}</b> (اطمینان {conf_txt})\n"
-        f"🕐 {fmt_time(now)} تهران{p}\n"
-        f"<i>{sig.get('detail', '')}</i>"
-    )
+    lines = [
+        '🔁 <b>هشدار تغییر روند — XRP/USDT</b>',
+        '',
+        f'{TF_ICON[tf]} تایم‌فریم: <b>{fa_name}</b>',
+        f'جهت قبلی: {DIR_FA.get(prev_dir, prev_dir)}',
+        f'جهت جدید: <b>{DIR_FA.get(direction, direction)}</b>',
+        '',
+    ]
+    if 'error' not in sig:
+        lines.extend(conf_lines(tf, direction, sig.get('raw_conf', 50)))
+        lines.append(f'▪ وضعیت بازار: {sig.get("regime_fa", "نامشخص")}')
+        lines.extend(detail_lines(sig.get('detail')))
+    lines.append('')
+    lines.extend(price_lines(signals.get('price', {})))
+    lines.append(f'🗓 {fmt_time(now)}')
+    return '\n'.join(lines)
 
 
 # ============================================================
