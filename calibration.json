@@ -1,0 +1,446 @@
+{
+  "1d": {
+    "overall": {
+      "hit_rate": 66.0,
+      "n": 747
+    },
+    "by_bucket": {
+      "b1": {
+        "hit_rate": 80.2,
+        "n": 121,
+        "range": [
+          0,
+          55
+        ]
+      },
+      "b2": {
+        "hit_rate": 70.2,
+        "n": 124,
+        "range": [
+          55,
+          65
+        ]
+      },
+      "b3": {
+        "hit_rate": 77.6,
+        "n": 174,
+        "range": [
+          65,
+          75
+        ]
+      },
+      "b4": {
+        "hit_rate": 53.0,
+        "n": 328,
+        "range": [
+          75,
+          101
+        ]
+      }
+    },
+    "by_direction": {
+      "UP": {
+        "overall": {
+          "hit_rate": 51.8,
+          "n": 139
+        },
+        "b2": {
+          "hit_rate": 50.0,
+          "n": 2
+        },
+        "b3": {
+          "hit_rate": 41.7,
+          "n": 12
+        },
+        "b4": {
+          "hit_rate": 52.8,
+          "n": 125
+        }
+      },
+      "DOWN": {
+        "overall": {
+          "hit_rate": 55.1,
+          "n": 256
+        },
+        "b2": {
+          "hit_rate": 38.5,
+          "n": 13
+        },
+        "b3": {
+          "hit_rate": 70.0,
+          "n": 40
+        },
+        "b4": {
+          "hit_rate": 53.2,
+          "n": 203
+        }
+      },
+      "NEUTRAL": {
+        "overall": {
+          "hit_rate": 79.5,
+          "n": 352
+        },
+        "b1": {
+          "hit_rate": 80.2,
+          "n": 121
+        },
+        "b2": {
+          "hit_rate": 74.3,
+          "n": 109
+        },
+        "b3": {
+          "hit_rate": 83.6,
+          "n": 122
+        }
+      }
+    }
+  },
+  "1w": {
+    "overall": {
+      "hit_rate": 70.9,
+      "n": 196
+    },
+    "by_bucket": {
+      "b1": {
+        "hit_rate": 89.8,
+        "n": 49,
+        "range": [
+          0,
+          55
+        ]
+      },
+      "b2": {
+        "hit_rate": 78.0,
+        "n": 41,
+        "range": [
+          55,
+          65
+        ]
+      },
+      "b3": {
+        "hit_rate": 69.6,
+        "n": 46,
+        "range": [
+          65,
+          75
+        ]
+      },
+      "b4": {
+        "hit_rate": 51.7,
+        "n": 60,
+        "range": [
+          75,
+          101
+        ]
+      }
+    },
+    "by_direction": {
+      "UP": {
+        "overall": {
+          "hit_rate": 40.0,
+          "n": 40
+        },
+        "b2": {
+          "hit_rate": 0.0,
+          "n": 1
+        },
+        "b3": {
+          "hit_rate": 27.3,
+          "n": 11
+        },
+        "b4": {
+          "hit_rate": 46.4,
+          "n": 28
+        }
+      },
+      "DOWN": {
+        "overall": {
+          "hit_rate": 55.6,
+          "n": 36
+        },
+        "b2": {
+          "hit_rate": 0.0,
+          "n": 1
+        },
+        "b3": {
+          "hit_rate": 66.7,
+          "n": 3
+        },
+        "b4": {
+          "hit_rate": 56.2,
+          "n": 32
+        }
+      },
+      "NEUTRAL": {
+        "overall": {
+          "hit_rate": 85.8,
+          "n": 120
+        },
+        "b1": {
+          "hit_rate": 89.8,
+          "n": 49
+        },
+        "b2": {
+          "hit_rate": 82.1,
+          "n": 39
+        },
+        "b3": {
+          "hit_rate": 84.4,
+          "n": 32
+        }
+      }
+    }
+  },
+  "4h": {
+    "overall": {
+      "hit_rate": 61.4,
+      "n": 747
+    },
+    "by_bucket": {
+      "b1": {
+        "hit_rate": 82.2,
+        "n": 90,
+        "range": [
+          0,
+          55
+        ]
+      },
+      "b2": {
+        "hit_rate": 69.8,
+        "n": 159,
+        "range": [
+          55,
+          65
+        ]
+      },
+      "b3": {
+        "hit_rate": 62.0,
+        "n": 158,
+        "range": [
+          65,
+          75
+        ]
+      },
+      "b4": {
+        "hit_rate": 51.8,
+        "n": 340,
+        "range": [
+          75,
+          101
+        ]
+      }
+    },
+    "by_direction": {
+      "UP": {
+        "overall": {
+          "hit_rate": 46.1,
+          "n": 141
+        },
+        "b2": {
+          "hit_rate": 28.6,
+          "n": 7
+        },
+        "b3": {
+          "hit_rate": 46.7,
+          "n": 45
+        },
+        "b4": {
+          "hit_rate": 47.2,
+          "n": 89
+        }
+      },
+      "DOWN": {
+        "overall": {
+          "hit_rate": 51.7,
+          "n": 298
+        },
+        "b2": {
+          "hit_rate": 23.5,
+          "n": 17
+        },
+        "b3": {
+          "hit_rate": 53.3,
+          "n": 30
+        },
+        "b4": {
+          "hit_rate": 53.4,
+          "n": 251
+        }
+      },
+      "NEUTRAL": {
+        "overall": {
+          "hit_rate": 77.9,
+          "n": 308
+        },
+        "b1": {
+          "hit_rate": 82.2,
+          "n": 90
+        },
+        "b2": {
+          "hit_rate": 77.8,
+          "n": 135
+        },
+        "b3": {
+          "hit_rate": 73.5,
+          "n": 83
+        }
+      }
+    }
+  },
+  "1h": {
+    "overall": {
+      "hit_rate": 70.4,
+      "n": 747
+    },
+    "by_bucket": {
+      "b1": {
+        "hit_rate": 86.5,
+        "n": 96,
+        "range": [
+          0,
+          55
+        ]
+      },
+      "b2": {
+        "hit_rate": 81.2,
+        "n": 218,
+        "range": [
+          55,
+          65
+        ]
+      },
+      "b3": {
+        "hit_rate": 71.7,
+        "n": 191,
+        "range": [
+          65,
+          75
+        ]
+      },
+      "b4": {
+        "hit_rate": 53.3,
+        "n": 242,
+        "range": [
+          75,
+          101
+        ]
+      }
+    },
+    "by_direction": {
+      "DOWN": {
+        "overall": {
+          "hit_rate": 55.1,
+          "n": 314
+        },
+        "b2": {
+          "hit_rate": 65.0,
+          "n": 20
+        },
+        "b3": {
+          "hit_rate": 59.6,
+          "n": 52
+        },
+        "b4": {
+          "hit_rate": 53.3,
+          "n": 242
+        }
+      },
+      "NEUTRAL": {
+        "overall": {
+          "hit_rate": 81.5,
+          "n": 433
+        },
+        "b1": {
+          "hit_rate": 86.5,
+          "n": 96
+        },
+        "b2": {
+          "hit_rate": 82.8,
+          "n": 198
+        },
+        "b3": {
+          "hit_rate": 76.3,
+          "n": 139
+        }
+      }
+    }
+  },
+  "15m": {
+    "overall": {
+      "hit_rate": 66.7,
+      "n": 747
+    },
+    "by_bucket": {
+      "b1": {
+        "hit_rate": 71.8,
+        "n": 71,
+        "range": [
+          0,
+          55
+        ]
+      },
+      "b2": {
+        "hit_rate": 72.8,
+        "n": 158,
+        "range": [
+          55,
+          65
+        ]
+      },
+      "b3": {
+        "hit_rate": 71.9,
+        "n": 306,
+        "range": [
+          65,
+          75
+        ]
+      },
+      "b4": {
+        "hit_rate": 52.8,
+        "n": 212,
+        "range": [
+          75,
+          101
+        ]
+      }
+    },
+    "by_direction": {
+      "DOWN": {
+        "overall": {
+          "hit_rate": 49.3,
+          "n": 288
+        },
+        "b2": {
+          "hit_rate": 50.0,
+          "n": 20
+        },
+        "b3": {
+          "hit_rate": 35.7,
+          "n": 56
+        },
+        "b4": {
+          "hit_rate": 52.8,
+          "n": 212
+        }
+      },
+      "NEUTRAL": {
+        "overall": {
+          "hit_rate": 77.6,
+          "n": 459
+        },
+        "b1": {
+          "hit_rate": 71.8,
+          "n": 71
+        },
+        "b2": {
+          "hit_rate": 76.1,
+          "n": 138
+        },
+        "b3": {
+          "hit_rate": 80.0,
+          "n": 250
+        }
+      }
+    }
+  }
+}
