@@ -409,14 +409,19 @@ def get_all_signals() -> dict:
 
     out.update(sigs)
 
-    # قیمت و تغییر 24 ساعته از کندل روزانه
-    try:
-        d = fetch_klines('1d', 3)
-        if d is not None and len(d) >= 2:
-            p0, p1 = float(d['close'].iloc[-2]), float(d['close'].iloc[-1])
-            out['price'] = {'last': p1, 'change_24h_pct': round((p1 / p0 - 1) * 100, 2)}
-    except Exception:
-        pass
+    # قیمت لحظه‌ای از تیکر 24hr (فقط برای نمایش - خود روند از کندل‌های بسته‌شده محاسبه می‌شود)
+    for base in BINANCE_ENDPOINTS:
+        try:
+            r = requests.get(f"{base}/api/v3/ticker/24hr", params={'symbol': SYMBOL}, timeout=10)
+            if r.status_code == 200:
+                t = r.json()
+                out['price'] = {
+                    'last': float(t['lastPrice']),
+                    'change_24h_pct': round(float(t['priceChangePercent']), 2),
+                }
+                break
+        except requests.exceptions.RequestException:
+            continue
     return out
 
 
