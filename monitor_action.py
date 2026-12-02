@@ -8,6 +8,8 @@ Monitor Action - Tehran-scheduled trend reports to Telegram
   - هر ۴ ساعت (00/04/08/12/16/20) → 4H + 1H + 15m
   - هر ۱ ساعت                    → 1H + 15m
   - هر وقت روند هر تایم‌فریم عوض شد → هشدار فوری «تغییر روند» (کول‌داون ۲ ساعت per تایم‌فریم)
+  - ایجنت: اگر هم‌راستایی چندلایه بود → پیشنهاد معاملاتی مکانیکی (ورود/ضرر/هدف/حجم)
+    و پیگیری نتیجه تا بسته شدن + نمره‌دهی عمومی برد/باخت
 
 اصول نگارش پیام (بازطراحی به درخواست کاربر):
   - زبان فارسی ساده، بدون اصطلاح فنی بی‌توضیح
@@ -36,6 +38,8 @@ except ImportError as e:
     import pandas as pd
 
 from trend_engine import get_all_signals, tehran_now, calibrated_conf, DIR_FA, TIMEFRAMES
+import agent_brain
+from agent_brain import agent_tick, scoreboard_line
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
@@ -144,9 +148,9 @@ def conf_lines(tf: str, direction: str, raw_conf: float) -> list:
     ]
 
 
-def detail_lines(detail: dict) -> list:
-    """جزئیات به زبان ساده (از ساختار جدید detail در trend_engine)."""
-    if not detail:
+def detail_lines(detail) -> list:
+    """جزئیات به زبان ساده — با نسخه قدیمی موتور (رشته) هم امن، کرش نمی‌کند."""
+    if not detail or isinstance(detail, str):
         return []
     out = []
     adx_v = detail.get('adx')
@@ -202,7 +206,7 @@ def price_lines(price: dict) -> list:
 # ============================================================
 # ساخت پیام‌ها
 # ============================================================
-def build_full_report(signals, prev_dirs, now) -> str:
+def build_full_report(signals, prev_dirs, now, state=None) -> str:
     lines = [
         '📊 <b>گزارش کامل روزانه — XRP/USDT</b>',
         f'🗓 {fmt_time(now)}',
@@ -217,6 +221,18 @@ def build_full_report(signals, prev_dirs, now) -> str:
     for tf in ('4h', '1h', '15m'):
         lines.extend(tf_block(tf, signals.get(tf, {'error': 1}), prev_dirs.get(tf), show_detail=False))
         lines.append('')
+    lines += [DIV, '<b>💼 وضعیت ایجنت</b>', '']
+    if state:
+        prop = state.get('proposal')
+        if prop and prop.get('status') != 'CLOSED':
+            side_fa = 'خرید (لانگ) 🟢' if prop['side'] == 'LONG' else 'فروش (شورت) 🔴'
+            lines.append(f'پیشنهاد فعال: {side_fa}')
+            lines.append(f'▪ ورود ${prop["entry"]:.4f} | حد ضرر ${prop["stop"]:.4f} | هدف دوم ${prop["tp2"]:.4f}')
+            if prop.get('be_moved'):
+                lines.append('▪ هدف اول خورده — حد ضرر روی نقطه ورود (سر به سر)')
+        else:
+            lines.append('فعلاً ستاپ معتبری ندارم — صبر (شرط ورود: هم‌جهتی روزانه، ۴ ساعته و ۱ ساعته)')
+        lines.append(scoreboard_line(state))
     lines += [DIV, FOOTER]
     return '\n'.join(lines)
 
@@ -278,6 +294,7 @@ def main():
     now = tehran_now()
     state = load_state()
     prev_dirs = dict(state.get('directions', {}))
+    force = os.getenv('FORCE', '').strip().lower() in ('1', 'true', 'yes')
 
     logger.info("📥 محاسبه روند ۵ تایم‌فریم...")
     signals = get_all_signals()
@@ -299,8 +316,14 @@ def main():
     is_4h_due = (now.hour in FOUR_HOURS and state.get('last_4h_slot') != hour_slot)
     is_hourly_due = (state.get('last_hourly_slot') != hour_slot)
 
-    if is_daily_due:
-        msg = build_full_report(signals, prev_dirs, now)
+    if force:
+        # تست فوری: گزارش کامل بدون توجه به ضدتکرار (اسلات‌ها به‌روزرسانی نمی‌شوند)
+        msg = build_full_report(signals, prev_dirs, now, state)
+        send_telegram(msg)
+        covered.update(('1w', '1d', '4h', '1h', '15m'))
+        sent_any = True
+    elif is_daily_due:
+        msg = build_full_report(signals, prev_dirs, now, state)
         send_telegram(msg)
         covered.update(('1w', '1d', '4h', '1h', '15m'))
         state['last_daily'] = date
@@ -347,8 +370,13 @@ def main():
 
     # اگر تغییری بود ولی کول‌داون جلوی ارسال را گرفت، زمان را ثبت نکن (تا بعداً ارسال شود)
 
+    # ---------- ایجنت: پیگیری/بستن/ساخت پیشنهاد معاملاتی ----------
+    for m in agent_tick(state, signals, now):
+        send_telegram(m)
+        sent_any = True
+
     save_state(state)
-    logger.info(f"✅ انجام شد | پیام ارسالی: {sent_any} | تغییر روند: {changed or 'ندارد'}")
+    logger.info(f"✅ انجام شد | پیام ارسالی: {sent_any} | تغییر روند: {changed or 'ندارد'} | force: {force}")
 
     # اگر هیچ داده‌ای نگرفتیم، خطا بده تا در Actions دیده شود
     if all('error' in signals.get(tf, {'error': 1}) for tf in tf_keys):
