@@ -8,7 +8,7 @@ Monitor Action - Tehran-scheduled trend reports to Telegram
   - هر ۴ ساعت (00/04/08/12/16/20) → 4H + 1H + 15m
   - هر ۱ ساعت                    → 1H + 15m
   - هر وقت روند هر تایم‌فریم عوض شد → هشدار فوری «تغییر روند» (کول‌داون ۲ ساعت per تایم‌فریم)
-  - ایجنت: اگر هم‌راستایی چندلایه بود → پیشنهاد معاملاتی مکانیکی (ورود/ضرر/هدف/حجم)
+  - ایجنت: تشخیص اسکلپ روی ۱۵m → پیشنهاد معاملاتی مکانیکی (ورود/ضرر/۳ هدف/حجم/تایم‌استاپ)
     و پیگیری نتیجه تا بسته شدن + نمره‌دهی عمومی برد/باخت
 
 اصول نگارش پیام (بازطراحی به درخواست کاربر):
@@ -224,14 +224,17 @@ def build_full_report(signals, prev_dirs, now, state=None) -> str:
     lines += [DIV, '<b>💼 وضعیت ایجنت</b>', '']
     if state:
         prop = state.get('proposal')
-        if prop and prop.get('status') != 'CLOSED':
+        if prop and prop.get('status') not in ('CLOSED', None):
             side_fa = 'خرید (لانگ) 🟢' if prop['side'] == 'LONG' else 'فروش (شورت) 🔴'
-            lines.append(f'پیشنهاد فعال: {side_fa}')
-            lines.append(f'▪ ورود ${prop["entry"]:.4f} | حد ضرر ${prop["stop"]:.4f} | هدف دوم ${prop["tp2"]:.4f}')
+            grade_fa = 'با روند روزانه' if prop.get('grade') == 'with_trend' else 'روزانه خنثی'
+            lines.append(f'⚡ اسکلپ فعال: {side_fa} ({grade_fa})')
+            lines.append(f'▪ ورود ${prop["entry"]:.4f} | حد ضرر ${prop["stop"]:.4f}')
+            lines.append(f'▪ هدف ۱ ${prop["tp1"]:.4f} | هدف ۲ ${prop["tp2"]:.4f} | هدف ۳ ${prop.get("tp3", prop["tp2"]):.4f}')
+            lines.append('▪ تایم‌استاپ ۹۰ دقیقه از زمان ورود')
             if prop.get('be_moved'):
                 lines.append('▪ هدف اول خورده — حد ضرر روی نقطه ورود (سر به سر)')
         else:
-            lines.append('فعلاً ستاپ معتبری ندارم — صبر (شرط ورود: هم‌جهتی روزانه، ۴ ساعته و ۱ ساعته)')
+            lines.append('در حال شکار اسکلپ روی ۱۵ دقیقه — وقتی مومنتوم ۱۵m با ۱H هم‌جهت و موافق روند روزانه بشود، پیشنهاد می‌فرستم')
         lines.append(scoreboard_line(state))
     lines += [DIV, FOOTER]
     return '\n'.join(lines)
