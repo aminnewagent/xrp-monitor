@@ -42,14 +42,17 @@ Agent Decision Layer — Scalp detection, not multi-TF confluence
 import os
 from datetime import datetime, timedelta
 
-from trend_engine import calibrated_conf, DIR_FA
+from trend_engine import calibrated_conf, DIR_FA, recent_15m_extremes
 
 CAPITAL_DEFAULT = 1000.0
 RISK_PCT_DEFAULT = 1.0
 PROPOSAL_COOLDOWN_MIN = 60    # بعد از بسته شدن یک اسکلپ، این‌قدر صبر تا بعدی
 PROPOSAL_EXPIRE_MIN = 90      # تایم‌استاپ: اسکلپ تند حرکت می‌کند، ۹۰ دقیقه بی‌نتیجه = ببند
 SCALP_CONF_CAP_WITH = 70      # سقف اطمینان اسکلپ با روند روزانه
+SCALP_CONF_NEUTRAL_FALLBACK = 60  # سقف اطمینان وقتی کالیبراسیون همان جهت نداریم
 SCALP_CONF_CAP_NEUTRAL = 55   # سقف اطمینان اسکلپ وقتی روزانه خنثی است
+MIN_STOP_PCT = 0.4            # حداقل فاصله حد ضرر از ورود (٪) — جلوگیری از stop خیلی تنگ
+MIN_NOTIONAL_FRACTION = 0.02  # حداقل حجم معامله به کسر سرمایه (جلوگیری از حجم خیلی ریز)
 
 FA_DIGITS = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
 
@@ -187,6 +190,13 @@ def build_proposal(signals, now) -> dict | None:
     struct_dist = abs(entry - swing) if swing else None
     stop_dist = clamp(struct_dist if struct_dist else 1.0 * atr_dist,
                       0.8 * atr_dist, 1.5 * atr_dist)
+
+    # اصلاح باگ حجم: اگر stop خیلی تنگ باشد، risk واقعی به ۱۰۰٪ سرمایه می‌رسید.
+    # راه‌حل: حداقل فاصله stop برابر MIN_STOP_PCT٪ قیمت باشد.
+    min_stop_dist = entry * MIN_STOP_PCT / 100.0
+    if stop_dist < min_stop_dist:
+        stop_dist = min_stop_dist
+
     if side == 'LONG':
         stop = entry - stop_dist
         tp1 = entry + stop_dist
@@ -199,23 +209,57 @@ def build_proposal(signals, now) -> dict | None:
         tp3 = entry - 3 * stop_dist
 
     # حجم بر پایه ریسک ثابت (بدون اهرم)
+    # اصلاح باگ #4: risk_amt را به max_qty × stop_dist cap کن (نه qty را به capital/entry)
+    # یعنی اگر stop خیلی تنگ بود، risk واقعی به‌جای ۱۰۰٪ سرمایه، کاهش می‌یابد و شفاف اعلام می‌شود.
     capital = get_capital()
     risk_pct = get_risk_pct()
-    risk_amt = capital * risk_pct / 100.0
+    requested_risk = capital * risk_pct / 100.0
+    max_qty = capital / entry          # حداکثر حجم بدون اهرم
+    max_risk = max_qty * stop_dist     # حداکثر risk ممکن با حجم cap شده
+    risk_amt = min(requested_risk, max_risk)
     qty = risk_amt / stop_dist
     notional = qty * entry
     size_note = ''
+    risk_note = ''
     if notional > capital:
+        # این حالت با cap بالا نباید رخ دهد، اما برای امنیت:
         qty = capital / entry
         notional = capital
+        risk_amt = qty * stop_dist
         size_note = ' — بدون اهرم، حجم به کل سرمایه محدود شد'
+    elif risk_amt < requested_risk:
+        actual_risk_pct = risk_amt / capital * 100
+        risk_note = (f' — ریسک واقعی به {fa(round(actual_risk_pct, 2))}٪ کاهش یافت '
+                     f'(حد ضرر تنگ بود، حجم به سقف بدون اهرم رسید)')
 
     # اطمینان: پایه ۱۵m کالیبره + تقویت هم‌راستایی
+    # اصلاح باگ #2: اگر calibrated_conf برای همان جهت نداشتیم (مثلاً UP در 15m)،
+    # تابع به fallback «bucket کلی» یا «overall» برمی‌گرده که شامل داده‌های direction دیگر است.
+    # این fallback در عمل نرخ برد «میانگین همه جهت‌ها» است، نه نرخ برد LONG واقعی.
+    # اگر fallback بوده (how نه «جهت+بازه» و نه «جهت»)، با cap پایین‌تر و شفاف نمایش بده.
     side_dir = 'UP' if side == 'LONG' else 'DOWN'
     c15 = calibrated_conf('15m', side_dir, m15.get('raw_conf', 50))
-    conf = c15[0] if c15 else m15.get('raw_conf', 50)
+    conf_source = 'کالیبره'
+    if c15:
+        conf, _n, how = c15
+        if how not in ('جهت+بازه', 'جهت'):
+            # fallback به bucket یا overall — داده همان جهت نبوده
+            conf_source = 'تخمینی (بدون داده همان جهت)'
+    else:
+        # هیچ داده‌ای برای 15m نیست → fallback به overall 15m یا raw_conf
+        from trend_engine import _load_calibration
+        calib = _load_calibration() or {}
+        overall_15m = (calib.get('15m') or {}).get('overall') or {}
+        if overall_15m.get('n', 0) >= 30:
+            conf = overall_15m['hit_rate']
+            conf_source = 'تخمینی (overall تایم‌فریم)'
+        else:
+            conf = m15.get('raw_conf', 50)
+            conf_source = 'تخمینی خام'
     conf = int(round(conf))
     cap = SCALP_CONF_CAP_WITH if grade == 'with_trend' else SCALP_CONF_CAP_NEUTRAL
+    if conf_source != 'کالیبره':
+        cap = min(cap, SCALP_CONF_NEUTRAL_FALLBACK)  # داده کافی نیست → سقف محافظه‌کارانه‌تر
     if h1.get('direction') == side_dir:
         conf = min(conf + 5, cap)
     if grade == 'with_trend':
@@ -223,16 +267,25 @@ def build_proposal(signals, now) -> dict | None:
     else:
         conf = min(conf, cap)
 
+    # اصلاح #A: مقداردهی اولیه extremeهای ذخیره‌شده از زمان ورود.
+    # None می‌گذاریم نه entry — چون بعد از be_moved (stop→entry) اگر min_low=entry بود،
+    # همیشه min_low <= stop (entry) → false SL. فقط داده‌های بعد از ورود باید شمارش شوند.
+    # اولین agent_tick بعد از ساخت، این‌ها را با کندل جدید + قیمت لحظه‌ای پر می‌کند.
+
     return {
         'side': side, 'entry': entry, 'grade': grade,
         'stop': round(stop, 4), 'tp1': round(tp1, 4),
         'tp2': round(tp2, 4), 'tp3': round(tp3, 4),
         'r': round(stop_dist, 4),
         'qty': round(qty, 1), 'notional': round(notional, 2),
-        'conf': conf, 'capital': capital, 'risk_pct': risk_pct,
+        'risk_amt': round(risk_amt, 2),
+        'conf': conf, 'conf_source': conf_source,
+        'capital': capital, 'risk_pct': risk_pct,
         'created': now.isoformat(), 'status': 'OPEN', 'be_moved': False,
+        'max_high': None,   # بالاترین قیمت دیده‌شده بعد از ورود (اولین تیک پر می‌شود)
+        'min_low': None,   # پایین‌ترین قیمت دیده‌شده بعد از ورود
         'reasons': build_scalp_reasons(side, m15, h1, d, grade),
-        'size_note': size_note,
+        'size_note': size_note + risk_note,
     }
 
 
@@ -252,8 +305,8 @@ def proposal_message(p) -> str:
         f'🎯 هدف ۳: <b>${p["tp3"]:.4f}</b> (اگر مومنتوم پایدار ماند)',
         f'⏱ تایم‌استاپ: ۹۰ دقیقه — اگر تا ۹۰ دقیقه نه به هدف رسید نه ضرر خورد، ببند',
         f'حجم: <b>{fa(int(p["qty"]))} XRP</b> (معادل ${fa(int(p["notional"]))}) '
-        f'— ریسک {fa(p["risk_pct"])}٪ از سرمایه ${fa(int(p["capital"]))}{p["size_note"]}',
-        f'اطمینان: {fa(p["conf"])}٪',
+        f'— ریسک اسمی {fa(p["risk_pct"])}٪ از سرمایه ${fa(int(p["capital"]))}{p["size_note"]}',
+        f'اطمینان: {fa(p["conf"])}٪ ({p.get("conf_source", "کالیبره")})',
         '',
         'چرا این پیشنهاد:',
     ]
@@ -296,11 +349,17 @@ def scoreboard_line(state) -> str:
 
 
 def close_and_report(state, p, exit_price, kind, now) -> str:
-    """بستن اسکلپ + پیام نتیجه + به‌روزرسانی آمار. kind: TP3 / TP2 / SL / EXPIRED"""
+    """بستن اسکلپ + پیام نتیجه + به‌روزرسانی آمار. kind: TP3 / TP2 / SL / EXPIRED
+
+    اصلاح باگ #3: وقتی be_moved=True (یعنی بعد از TP1 حد ضرر روی نقطه ورود منتقل شده)،
+    معامله دیگر ضرر ندارد. در حالت EXPIRED با be_moved=True نباید loss ثبت شود،
+    حتی اگر قیمت زیر نقطه ورود باشد — چون stop فعلی روی entry است و معامله را در entry بسته‌ایم.
+    """
     fav = _fav_pct(p, exit_price)
     stop_pct = p['r'] / p['entry'] * 100
     r_mult = fav / stop_pct if stop_pct else 0.0
     side_fa = 'خرید (لانگ)' if p['side'] == 'LONG' else 'فروش (شورت)'
+    be_moved = bool(p.get('be_moved'))
 
     if kind == 'TP3':
         _bump(state, 'win')
@@ -311,7 +370,7 @@ def close_and_report(state, p, exit_price, kind, now) -> str:
         title, emoji = 'هدف دوم رسید — برد کامل', '📗'
         verdict = f'برد {fa(round(fav, 1))}٪ (+۲R)'
     elif kind == 'SL':
-        if p.get('be_moved'):
+        if be_moved:
             _bump(state, 'be')
             title, emoji = 'بعد از هدف اول برگشت به نقطه ورود', '⚪'
             verdict = 'سر به سر (۰R) — بدون ضرر'
@@ -320,18 +379,31 @@ def close_and_report(state, p, exit_price, kind, now) -> str:
             title, emoji = 'حد ضرر خورد', '📕'
             verdict = f'باخت {fa(round(abs(fav), 1))}٪ ({fa(round(r_mult, 1))}R)'
     else:  # EXPIRED (تایم‌استاپ ۹۰ دقیقه)
-        if r_mult >= 0.3:
-            _bump(state, 'win')
-            title, emoji = 'تایم‌استاپ — در جهت درست بود', '📗'
-            verdict = f'برد {fa(round(fav, 1))}٪ ({fa(round(r_mult, 1))}R)'
-        elif r_mult <= -0.3:
-            _bump(state, 'loss')
-            title, emoji = 'تایم‌استاپ — جهت اشتباه بود', '📕'
-            verdict = f'باخت {fa(round(abs(fav), 1))}٪ ({fa(round(r_mult, 1))}R)'
+        # اصلاح باگ #3: با be_moved=True، stop فعلی روی entry است، نه stop اصلی.
+        # بنابراین هرگز loss ثبت نمی‌شود — یا برد (قیمت بالای entry) یا be (قیمت روی/زیر entry،
+        # که در عمل stop روی entry خورده و معامله سر به سر بسته شده).
+        if be_moved:
+            if fav > 0.05:  # کمی بالای entry
+                _bump(state, 'win')
+                title, emoji = 'تایم‌استاپ — حد ضرر روی نقطه ورود بود، در سود بسته شد', '📗'
+                verdict = f'برد {fa(round(fav, 1))}٪ ({fa(round(r_mult, 1))}R)'
+            else:
+                _bump(state, 'be')
+                title, emoji = 'تایم‌استاپ — حد ضرر روی نقطه ورود خورد (سر به سر)', '⚪'
+                verdict = 'سر به سر (۰R) — بعد از TP1 برگشت'
         else:
-            _bump(state, 'be')
-            title, emoji = 'تایم‌استاپ — بی‌نتیجه', '⚪'
-            verdict = f'{fa(round(fav, 1))}٪ (~۰R)'
+            if r_mult >= 0.3:
+                _bump(state, 'win')
+                title, emoji = 'تایم‌استاپ — در جهت درست بود', '📗'
+                verdict = f'برد {fa(round(fav, 1))}٪ ({fa(round(r_mult, 1))}R)'
+            elif r_mult <= -0.3:
+                _bump(state, 'loss')
+                title, emoji = 'تایم‌استاپ — جهت اشتباه بود', '📕'
+                verdict = f'باخت {fa(round(abs(fav), 1))}٪ ({fa(round(r_mult, 1))}R)'
+            else:
+                _bump(state, 'be')
+                title, emoji = 'تایم‌استاپ — بی‌نتیجه', '⚪'
+                verdict = f'{fa(round(fav, 1))}٪ (~۰R)'
 
     lines = [
         f'{emoji} <b>نتیجه اسکلپ قبلی — {title}</b>',
@@ -351,30 +423,65 @@ def close_and_report(state, p, exit_price, kind, now) -> str:
 # تیک ایجنت — هر ۱۵ دقیقه در monitor_action اجرا می‌شود
 # ============================================================
 def agent_tick(state, signals, now) -> list:
-    """پیگیری اسکلپ باز + تایم‌استاپ + ساخت اسکلپ جدید. خروجی: پیام‌های آماده ارسال."""
+    """پیگیری اسکلپ باز + تایم‌استاپ + ساخت اسکلپ جدید. خروجی: پیام‌های آماده ارسال.
+
+    اصلاح باگ #1 (بحرانی): تشخیص hit باید با high/low آخرین کندل بسته‌شده ۱۵m انجام شود،
+    نه فقط last price. در غیر این صورت، جهش قیمتی که در طول ۱۵ دقیقه به TP3 رسیده و برگشته،
+    در اجرای بعدی (که price.last پایین‌تر است) به‌اشتباه «باخت/تایم‌استاپ» ثبت می‌شد.
+    """
     msgs = []
     price = (signals.get('price') or {}).get('last')
+    m15_sig = signals.get('15m') or {}
+    candle_high = m15_sig.get('last_high')   # high آخرین کندل ۱۵m بسته‌شده
+    candle_low = m15_sig.get('last_low')     # low آخرین کندل ۱۵m بسته‌شده
 
-    # --- پیگیری اسکلپ باز ---
+    # برای hit detection از extreme بین (current price, candle high/low) استفاده می‌کنیم:
+    # اگر قیمت لحظه‌ای یا extreme کندل بسته‌شده اخیر به سطح رسیده باشد = hit.
     p = state.get('proposal')
     if p and price:
         tp3 = p.get('tp3', p['tp2'])
+        # --- اصلاح #A: به‌روزرسانی extremeهای ذخیره‌شده از زمان ورود ---
+        # max_high/min_low در build_proposal با None مقداردهی اولیه شده‌اند.
+        # هر تیک با: (۱) high/low آخرین کندل بسته‌شده، (۲) قیمت لحظه‌ای،
+        # و (۳) اصلاح #A+: fetch همه کندل‌های ۱۵m از زمان ورود — به‌روز می‌شوند.
+        # اصلاح #A+ حفره skip اسلات کرون را می‌بندد: اگر GitHub Actions یک اسلات ۱۵دقیقه‌ای
+        # را کامل skip کند، کندل آن اسلات در تیک بعدی از طریق fetch برگردانده و دیده می‌شود.
+        rc_max = rc_min = None
+        try:
+            created = datetime.fromisoformat(p['created'])
+            rc_max, rc_min = recent_15m_extremes(created)
+        except Exception:
+            pass
+        cand_h = [x for x in [p.get('max_high'), candle_high, price, rc_max] if x is not None]
+        cand_l = [x for x in [p.get('min_low'), candle_low, price, rc_min] if x is not None]
+        if cand_h:
+            p['max_high'] = round(max(cand_h), 4)
+        if cand_l:
+            p['min_low'] = round(min(cand_l), 4)
+        max_h = p.get('max_high') or price
+        min_l = p.get('min_low') or price
         if p['side'] == 'LONG':
-            hit_sl = price <= p['stop']
-            hit_tp1 = price >= p['tp1']
-            hit_tp2 = price >= p['tp2']
-            hit_tp3 = price >= tp3
+            hit_sl = min_l <= p['stop']
+            hit_tp1 = max_h >= p['tp1']
+            hit_tp2 = max_h >= p['tp2']
+            hit_tp3 = max_h >= tp3
         else:
-            hit_sl = price >= p['stop']
-            hit_tp1 = price <= p['tp1']
-            hit_tp2 = price <= p['tp2']
-            hit_tp3 = price <= tp3
-        if hit_tp3:
+            hit_sl = max_h >= p['stop']
+            hit_tp1 = min_l <= p['tp1']
+            hit_tp2 = min_l <= p['tp2']
+            hit_tp3 = min_l <= tp3
+        # --- اصلاح #B: اولویت محافظه‌کارانه SL قبل از TP ---
+        # اگر در یک کندل هم SL و هم TP خورد (ویک کرد)، نمی‌توانیم بدون داده داخل‌کندلی بفهمیم کدام اول رسید.
+        # فرض محافظه‌کارانه: SL اول → ضرر ثبت می‌شود. این نرخ برد را کمی کمتر از واقعیت نشان می‌دهد،
+        # ولی آمار را صادقانه نگه می‌دارد (بهتر از خوش‌بینانه برد ثبت کردن).
+        # نکته: اگر be_moved=True (stop روی entry منتقل شده)، SL = سر به سر نه ضرر —
+        # در close_and_report (branch SL + be_moved) درست به‌عنوان be ثبت می‌شود.
+        if hit_sl:
+            msgs.append(close_and_report(state, p, p['stop'], 'SL', now))
+        elif hit_tp3:
             msgs.append(close_and_report(state, p, tp3, 'TP3', now))
         elif hit_tp2:
             msgs.append(close_and_report(state, p, p['tp2'], 'TP2', now))
-        elif hit_sl:
-            msgs.append(close_and_report(state, p, p['stop'], 'SL', now))
         elif hit_tp1 and not p.get('be_moved'):
             p['be_moved'] = True
             p['status'] = 'TP1_HIT'
