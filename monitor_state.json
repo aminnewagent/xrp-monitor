@@ -4,15 +4,45 @@
     "1d": "DOWN",
     "4h": "DOWN",
     "1h": "DOWN",
-    "15m": "NEUTRAL"
+    "15m": "DOWN"
   },
   "last_flip": {
     "4h": "2026-12-03T17:01:12.699616+03:30"
   },
   "last_daily": "2026-12-03",
   "last_4h_slot": "2026-12-03_12",
-  "last_hourly_slot": "2026-12-03_19",
-  "proposal": null,
+  "last_hourly_slot": "2026-12-03_21",
+  "proposal": {
+    "side": "SHORT",
+    "entry": 0.8443,
+    "grade": "with_trend",
+    "stop": 0.8565,
+    "tp1": 0.8321,
+    "tp2": 0.82,
+    "tp3": 0.8078,
+    "r": 0.0122,
+    "qty": 822.5,
+    "notional": 694.44,
+    "risk_amt": 10.0,
+    "conf": 63,
+    "conf_source": "کالیبره",
+    "capital": 1000.0,
+    "risk_pct": 1.0,
+    "created": "2026-12-03T21:44:32.522541+03:30",
+    "status": "OPEN",
+    "be_moved": false,
+    "max_high": null,
+    "min_low": null,
+    "reasons": [
+      "۱۵ دقیقه: مومنتوم نزولی شروع شد (Supertrend چرخید + ADX بالای ۲۰)",
+      "قدرت روند ۱۵m: ۲۶ از ۱۰۰",
+      "در ۱۵m فروشندگان غالب‌اند (DI- از DI+ بزرگ‌تر)",
+      "در معاملات واقعی بایننس ۱۵m فروشندگان فعال‌ترند",
+      "۱ ساعته: نزولی 🔽 — مخالف نیست",
+      "روزانه: نزولی 🔽 — هم‌جهت با اسکلپ (با روند روزانه)"
+    ],
+    "size_note": ""
+  },
   "scoreboard": {
     "total": 2,
     "win": 0,
