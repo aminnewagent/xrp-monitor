@@ -221,6 +221,10 @@ def compute_indicators(df: pd.DataFrame) -> pd.DataFrame:
     win = 20
     df['cvd_ratio'] = delta_vol.rolling(win).sum() / df['volume'].rolling(win).sum().replace(0, np.nan)
 
+    # باند ۲۴ کندلی برای تشخیص لبه‌های رنج
+    df['range_high'] = df['high'].rolling(24).max()
+    df['range_low'] = df['low'].rolling(24).min()
+
     return df
 
 
@@ -319,6 +323,14 @@ def score_at(df: pd.DataFrame, swings_h, swings_l, t: int,
         },
         'last_swing_high': (sh[-1][1] if sh else None),
         'last_swing_low': (sl[-1][1] if sl else None),
+        'levels': {
+            'ema20': None if pd.isna(e20) else float(e20),
+            'ema50': None if pd.isna(e50) else float(e50),
+            'atr': None if pd.isna(row['atr']) else float(row['atr']),
+        },
+        'range_high': None if pd.isna(row.get('range_high')) else float(row['range_high']),
+        'range_low': None if pd.isna(row.get('range_low')) else float(row['range_low']),
+        'chop': None if pd.isna(chop) else float(chop),
         'detail': {
             'adx': None if pd.isna(adx) else int(round(float(adx))),
             'di_dom': None if (pd.isna(pdi) or pd.isna(mdi)) else ('+' if pdi > mdi else '-'),
