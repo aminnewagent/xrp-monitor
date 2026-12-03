@@ -1,22 +1,42 @@
 # -*- coding: utf-8 -*-
 """
-لایه تصمیم ایجنت — تبدیل وضعیت روند به پیشنهاد معاملاتی مکانیکی
-Agent Decision Layer (برای ترید دستی کاربر)
+لایه تصمیم ایجنت — تشخیص اسکلپ روی XRP/USDT (برای ترید دستی کاربر)
+Agent Decision Layer — Scalp detection, not multi-TF confluence
 
-منطق ورود — شفاف و قابل توضیح، بدون جعبه سیاه:
-  - خرید (لانگ):  روزانه UP + چهار ساعته UP + یک ساعته UP یا بدون جهت + ۴س در رنج نباشد
-  - فروش (شورت): دقیقاً برعکس
-  - حد ضرر: زیر آخرین کف سویینگ یک ساعته (خرید) / بالای آخرین سقف سویینگ (فروش)
-    محدود بین ۱ تا ۲.۵ برابر دامنه نوسان معمول (ATR) تا نه خیلی تنگ باشد نه باز
-  - هدف اول = ۱ برابر ریسک (۱R)، هدف دوم = ۲R
-  - بعد از هدف اول: حد ضرر به نقطه ورود منتقل می‌شود (معامله دیگر ضرر ندارد)
-  - حجم: درصد ریسک ثابت از سرمایه (متغیرهای TRADING_CAPITAL_USDT و RISK_PER_TRADE_PCT)
+چرا اسکلپ، نه هم‌راستایی چندلایه:
+  شرط قدیمی (روزانه + ۴ساعته + ۱ساعته هم‌جهت) خیلی به‌ندرت برقرار می‌شد —
+  کندل ۴ساعته کند بسته می‌شود و وقتی حرکتِ داخلِ کندل در جریان است،
+  جهتِ بسته‌شده هنوز نیامده. نتیجه: ایجنت در حرکت‌های واقعی می‌خوابید.
 
-پاسخگویی (مهم‌ترین بخش): هر پیشنهاد ردیابی می‌شود؛ بعد از بسته شدن، نتیجه
-با آمار برد/باخت اعلام می‌شود. اگر نرخ برد سیستم بد باشد، در پیام‌ها خودش را
-معرفی می‌کند — هیچ ادعایی بدون آمار پشت آن نیست.
+منطق جدید — تریگر از تایم‌فریم سریع‌تر، تأیید نرم، احترام به روند بالاتر:
 
-هشدار: این چارچوب مکانیکی است، نه توصیه مالی — تصمیم نهایی و مسئولیت با تریدر است.
+  تریگر (۱۵ دقیقه) — هر سه باید همزمان:
+    1. Supertrend 15m در جهت معامله چرخیده باشد (+1 لانگ / -1 شورت)
+    2. ADX 15m >= 20 (روند ضعیف = نه)
+    3. DI غالب در جهت معامله (DI+ > DI- برای لانگ / برعکس)
+    4. Choppiness Index 15m < 50 (بازار رنج = نه)
+
+  تأیید (۱ ساعته) — نرم، فقط «مخالف نباشد»:
+    - برای لانگ: ۱ ساعته DOWN نباشد (NEUTRAL یا UP)
+    - برای شورت: ۱ ساعته UP نباشد (NEUTRAL یا DOWN)
+    (۱ ساعته الزام به روند قوی نداریم — فقط با روند فعالِ خلاف نجنگیم)
+
+  احترام (روزانه) — سخت، «خلاف نجنگیم»:
+    - خلاف روند روزانه اسکلپ نمی‌زنیم (لانگ وقتی روزانه DOWN است = نه)
+    - روزانه هم‌جهت → «با روند» (اعتماد بالاتر)
+    - روزانه خنثی → «بایاس نامشخص» (اعتمان سقف ۵۵٪)
+
+  حد ضرر: زیر/بالای آخرین سویینگ ۱۵ دقیقه، محدود ۰.۸ تا ۱.۵ برابر ATR(15m)
+  اهداف: TP1 = 1R → حد ضرر به ورود | TP2 = 2R | TP3 = 3R
+  تایم‌استاپ: ۹۰ دقیقه — اسکلپ باید تند حرکت کند، وگرنه مرده است
+  کول‌داون: ۶۰ دقیقه بعد از بسته شدن هر پیشنهاد
+  حجم: درصد ریسک ثابت از سرمایه (بدون اهرم)
+
+پاسخگویی: هر پیشنهاد ردیابی و نمره‌دهی می‌شود. اگر نرخ برد بد شود،
+در پیام‌ها صریح اعلام می‌شود — هیچ ادعایی بدون آمار پشتش نیست.
+
+هشدار: چارچوب مکانیکی است، نه توصیه مالی — تصمیم نهایی و مسئولیت با تریدر.
+تأخیر: چک هر ۱۵ دقیقه (کرون GitHub Actions) — ممکن است چند دقیقه دیر بیاید.
 """
 
 import os
@@ -26,8 +46,10 @@ from trend_engine import calibrated_conf, DIR_FA
 
 CAPITAL_DEFAULT = 1000.0
 RISK_PCT_DEFAULT = 1.0
-PROPOSAL_COOLDOWN_MIN = 240   # بعد از بسته شدن یک پیشنهاد، این‌قدر صبر تا پیشنهاد بعدی
-PROPOSAL_EXPIRE_HOURS = 48    # اگر در این مدت نه ضرر خورد نه هدف، منقضی و بسته می‌شود
+PROPOSAL_COOLDOWN_MIN = 60    # بعد از بسته شدن یک اسکلپ، این‌قدر صبر تا بعدی
+PROPOSAL_EXPIRE_MIN = 90      # تایم‌استاپ: اسکلپ تند حرکت می‌کند، ۹۰ دقیقه بی‌نتیجه = ببند
+SCALP_CONF_CAP_WITH = 70      # سقف اطمینان اسکلپ با روند روزانه
+SCALP_CONF_CAP_NEUTRAL = 55   # سقف اطمینان اسکلپ وقتی روزانه خنثی است
 
 FA_DIGITS = str.maketrans('0123456789', '۰۱۲۳۴۵۶۷۸۹')
 
@@ -56,77 +78,125 @@ def get_risk_pct() -> float:
 
 
 def _detail_of(sig) -> dict:
-    """detail فقط در نسخه‌های جدید موتور ساختاریافته است — با نسخه قدیمی هم امن."""
     det = sig.get('detail')
     return det if isinstance(det, dict) else {}
 
 
-def is_range(sig) -> bool:
-    return str(sig.get('regime_fa', '')).startswith('بازار رنج')
+def _components_of(sig) -> dict:
+    c = sig.get('components')
+    return c if isinstance(c, dict) else {}
 
 
 # ============================================================
-# شرط ورود: هم‌راستایی چندلایه
+# تشخیص ستاپ اسکلپ
 # ============================================================
-def _alignment(signals):
-    """اگر شرط ورود برقرار بود (side, price) برمی‌گرداند، وگرنه (None, price)."""
-    d = signals.get('1d', {})
-    h4 = signals.get('4h', {})
+def _scalp_setup(signals):
+    """تشخیص ستاپ اسکلپ.
+    برمی‌گرداند: (side, entry, grade) یا (None, None, None).
+    grade: 'with_trend' (روزانه هم‌جهت) یا 'neutral_bias' (روزانه خنثی)
+    """
+    m15 = signals.get('15m', {})
     h1 = signals.get('1h', {})
-    if any('error' in s for s in (d, h4, h1)):
-        return None, None
+    d = signals.get('1d', {})
+    if any('error' in s for s in (m15, h1, d)):
+        return None, None, None
     price_info = signals.get('price') or {}
     entry = price_info.get('last')
     if not entry or entry <= 0:
-        return None, None
-    if (d.get('direction') == 'UP' and h4.get('direction') == 'UP'
-            and h1.get('direction') in ('UP', 'NEUTRAL') and not is_range(h4)):
-        return 'LONG', entry
-    if (d.get('direction') == 'DOWN' and h4.get('direction') == 'DOWN'
-            and h1.get('direction') in ('DOWN', 'NEUTRAL') and not is_range(h4)):
-        return 'SHORT', entry
-    return None, entry
+        return None, None, None
+
+    dm15 = _detail_of(m15)
+    comps15 = _components_of(m15)
+    adx15 = dm15.get('adx') or 0
+    di15 = dm15.get('di_dom')
+    chop15 = m15.get('chop')
+    st15 = comps15.get('supertrend')
+
+    # --- شرط ۱: مومنتوم ۱۵ دقیقه — شروع حرکت تازه ---
+    # Supertrend چرخیده + ADX >= 20 + DI غالب + بازار رنج نباشد
+    if st15 is None or adx15 < 20 or chop15 is None or chop15 >= 50:
+        return None, None, None
+    long_trigger = (st15 == 1 and di15 == '+')
+    short_trigger = (st15 == -1 and di15 == '-')
+    if not (long_trigger or short_trigger):
+        return None, None, None
+
+    # --- شرط ۲: ۱ ساعته مخالف نباشد (نرم) ---
+    h1_dir = h1.get('direction')
+    if long_trigger and h1_dir == 'DOWN':
+        return None, None, None
+    if short_trigger and h1_dir == 'UP':
+        return None, None, None
+
+    side = 'LONG' if long_trigger else 'SHORT'
+    side_dir = 'UP' if side == 'LONG' else 'DOWN'
+
+    # --- شرط ۳: روزانه — خلاف روند روزانه اسکلپ نمی‌زنیم ---
+    d_dir = d.get('direction')
+    if side == 'LONG' and d_dir == 'DOWN':
+        return None, None, None
+    if side == 'SHORT' and d_dir == 'UP':
+        return None, None, None
+
+    grade = 'with_trend' if d_dir == side_dir else 'neutral_bias'
+    return side, entry, grade
 
 
-def build_reasons(side, d, h4, h1) -> list:
+def build_scalp_reasons(side, m15, h1, d, grade):
+    dm15 = _detail_of(m15)
+    side_dir_word = 'صعودی' if side == 'LONG' else 'نزولی'
     out = [
-        f"روند روزانه: {DIR_FA.get(d.get('direction'), '?')}",
-        f"روند ۴ ساعته: {DIR_FA.get(h4.get('direction'), '?')}",
-        f"روند ۱ ساعته: {DIR_FA.get(h1.get('direction'), '?')}",
+        f'۱۵ دقیقه: مومنتوم {side_dir_word} شروع شد (Supertrend چرخید + ADX بالای ۲۰)',
+        f'قدرت روند ۱۵m: {fa(dm15.get("adx") or 0)} از ۱۰۰',
     ]
-    adx4 = _detail_of(h4).get('adx')
-    if adx4:
-        out.append(f'قدرت روند ۴ ساعته: {fa(adx4)} از ۱۰۰')
-    cvd = _detail_of(h1).get('cvd')
+    di = dm15.get('di_dom')
+    if di == '+':
+        out.append('در ۱۵m خریداران غالب‌اند (DI+ از DI- بزرگ‌تر)')
+    elif di == '-':
+        out.append('در ۱۵m فروشندگان غالب‌اند (DI- از DI+ بزرگ‌تر)')
+    cvd = dm15.get('cvd')
     if cvd == 'buy':
-        out.append('در معاملات واقعی بایننس خریداران غالب‌اند')
+        out.append('در معاملات واقعی بایننس ۱۵m خریداران فعال‌ترند')
     elif cvd == 'sell':
-        out.append('در معاملات واقعی بایننس فروشندگان غالب‌اند')
+        out.append('در معاملات واقعی بایننس ۱۵m فروشندگان فعال‌ترند')
+    out.append(f'۱ ساعته: {DIR_FA.get(h1.get("direction"), "?")} — مخالف نیست')
+    d_dir = d.get('direction')
+    if grade == 'with_trend':
+        out.append(f'روزانه: {DIR_FA.get(d_dir, "?")} — هم‌جهت با اسکلپ (با روند روزانه)')
+    else:
+        out.append(f'روزانه: {DIR_FA.get(d_dir, "?")} — خنثی (اسکلپ در بایاس نامشخص، ریسک بالاتر)')
     return out
 
 
 # ============================================================
-# ساخت پیشنهاد
+# ساخت پیشنهاد اسکلپ
 # ============================================================
 def build_proposal(signals, now) -> dict | None:
-    side, entry = _alignment(signals)
+    side, entry, grade = _scalp_setup(signals)
     if side is None:
         return None
+    m15 = signals.get('15m', {})
     h1 = signals.get('1h', {})
+    d = signals.get('1d', {})
+    dm15 = _detail_of(m15)
 
-    # حد ضرر ساختاری: کف/سقف سویینگ، محدود بین ۱ تا ۲.۵ برابر ATR
-    atr_pct = _detail_of(h1).get('atr_pct') or 0.5
+    # حد ضرر: از سویینگ ۱۵m، تنگ‌تر از قبل (۰.۸ تا ۱.۵ برابر ATR 15m)
+    atr_pct = dm15.get('atr_pct') or 0.5
     atr_dist = entry * atr_pct / 100.0
-    swing = h1.get('last_swing_low') if side == 'LONG' else h1.get('last_swing_high')
+    swing = m15.get('last_swing_low') if side == 'LONG' else m15.get('last_swing_high')
     struct_dist = abs(entry - swing) if swing else None
-    stop_dist = clamp(struct_dist if struct_dist else 1.5 * atr_dist,
-                      1.0 * atr_dist, 2.5 * atr_dist)
+    stop_dist = clamp(struct_dist if struct_dist else 1.0 * atr_dist,
+                      0.8 * atr_dist, 1.5 * atr_dist)
     if side == 'LONG':
         stop = entry - stop_dist
-        tp1, tp2 = entry + stop_dist, entry + 2 * stop_dist
+        tp1 = entry + stop_dist
+        tp2 = entry + 2 * stop_dist
+        tp3 = entry + 3 * stop_dist
     else:
         stop = entry + stop_dist
-        tp1, tp2 = entry - stop_dist, entry - 2 * stop_dist
+        tp1 = entry - stop_dist
+        tp2 = entry - 2 * stop_dist
+        tp3 = entry - 3 * stop_dist
 
     # حجم بر پایه ریسک ثابت (بدون اهرم)
     capital = get_capital()
@@ -140,24 +210,28 @@ def build_proposal(signals, now) -> dict | None:
         notional = capital
         size_note = ' — بدون اهرم، حجم به کل سرمایه محدود شد'
 
-    # اطمینان: میانگین درصد تایم‌فریم‌های جهت‌دار هم‌راستا
-    confs = []
-    for tf, sig in (('1d', signals.get('1d', {})), ('4h', signals.get('4h', {})),
-                    ('1h', signals.get('1h', {}))):
-        direc = sig.get('direction')
-        if direc in ('UP', 'DOWN'):
-            c = calibrated_conf(tf, direc, sig.get('raw_conf', 50))
-            confs.append(c[0] if c else sig.get('raw_conf', 50))
-    conf = int(round(sum(confs) / len(confs))) if confs else 50
+    # اطمینان: پایه ۱۵m کالیبره + تقویت هم‌راستایی
+    side_dir = 'UP' if side == 'LONG' else 'DOWN'
+    c15 = calibrated_conf('15m', side_dir, m15.get('raw_conf', 50))
+    conf = c15[0] if c15 else m15.get('raw_conf', 50)
+    conf = int(round(conf))
+    cap = SCALP_CONF_CAP_WITH if grade == 'with_trend' else SCALP_CONF_CAP_NEUTRAL
+    if h1.get('direction') == side_dir:
+        conf = min(conf + 5, cap)
+    if grade == 'with_trend':
+        conf = min(conf + 5, cap)
+    else:
+        conf = min(conf, cap)
 
     return {
-        'side': side, 'entry': entry,
-        'stop': round(stop, 4), 'tp1': round(tp1, 4), 'tp2': round(tp2, 4),
+        'side': side, 'entry': entry, 'grade': grade,
+        'stop': round(stop, 4), 'tp1': round(tp1, 4),
+        'tp2': round(tp2, 4), 'tp3': round(tp3, 4),
         'r': round(stop_dist, 4),
         'qty': round(qty, 1), 'notional': round(notional, 2),
         'conf': conf, 'capital': capital, 'risk_pct': risk_pct,
         'created': now.isoformat(), 'status': 'OPEN', 'be_moved': False,
-        'reasons': build_reasons(side, signals.get('1d', {}), signals.get('4h', {}), h1),
+        'reasons': build_scalp_reasons(side, m15, h1, d, grade),
         'size_note': size_note,
     }
 
@@ -165,26 +239,28 @@ def build_proposal(signals, now) -> dict | None:
 def proposal_message(p) -> str:
     side_fa = 'خرید (لانگ) 🟢' if p['side'] == 'LONG' else 'فروش (شورت) 🔴'
     stop_pct = p['r'] / p['entry'] * 100
+    grade_fa = 'با روند روزانه' if p.get('grade') == 'with_trend' else 'روزانه خنثی (ریسک بالاتر)'
     lines = [
-        '💡 <b>پیشنهاد معاملاتی — XRP/USDT</b>',
-        'چارچوب مکانیکی برای ترید دستی خودت — تصمیم نهایی و مسئولیت با توست',
+        '⚡ <b>پیشنهاد اسکلپ — XRP/USDT</b>',
+        'چارچوب مکانیکی برای ترید دستی — تصمیم و مسئولیت با توست',
         '',
-        f'جهت: <b>{side_fa}</b>',
+        f'جهت: <b>{side_fa}</b> (نوع: {grade_fa})',
         f'ناحیه ورود: حدود <b>${p["entry"]:.4f}</b>',
         f'حد ضرر: <b>${p["stop"]:.4f}</b> (فاصله {fa(round(stop_pct, 1))}٪)',
-        f'هدف اول: <b>${p["tp1"]:.4f}</b> — بعد از رسیدن، حد ضرر را به نقطه ورود منتقل کن',
-        f'هدف دوم: <b>${p["tp2"]:.4f}</b>',
+        f'🎯 هدف ۱: <b>${p["tp1"]:.4f}</b> — بعد از رسیدن، حد ضرر را به نقطه ورود منتقل کن',
+        f'🎯 هدف ۲: <b>${p["tp2"]:.4f}</b>',
+        f'🎯 هدف ۳: <b>${p["tp3"]:.4f}</b> (اگر مومنتوم پایدار ماند)',
+        f'⏱ تایم‌استاپ: ۹۰ دقیقه — اگر تا ۹۰ دقیقه نه به هدف رسید نه ضرر خورد، ببند',
         f'حجم: <b>{fa(int(p["qty"]))} XRP</b> (معادل ${fa(int(p["notional"]))}) '
         f'— ریسک {fa(p["risk_pct"])}٪ از سرمایه ${fa(int(p["capital"]))}{p["size_note"]}',
-        f'اطمینان: {fa(p["conf"])}٪ — میانگین درصدهای تایم‌فریم‌های هم‌جهت',
+        f'اطمینان: {fa(p["conf"])}٪',
         '',
-        'دلایل:',
+        'چرا این پیشنهاد:',
     ]
     lines += [f'▪ {r}' for r in p['reasons']]
     lines += [
         '',
-        'ابطال: اگر کندل روزانه از حد ضرر بیرون بسته شود یا روند روزانه «بدون جهت» شود، '
-        'ایده باطل است — بدون استدلال اضافه خارج شو.',
+        'ابطال فوری: اگر کندل ۱۵m خلاف جهت ببندد یا حد ضرر بخورد، بدون استدلال خارج شو.',
         'وقتی معامله بسته شد، نتیجه را با آمار کلی می‌فرستم — سیستم خودش را نمره می‌دهد.',
     ]
     return '\n'.join(lines)
@@ -194,7 +270,6 @@ def proposal_message(p) -> str:
 # پیگیری و نمره‌دهی
 # ============================================================
 def _fav_pct(p, exit_price) -> float:
-    """درصد سود/ضرر به نفع پوزیشن."""
     pct = (exit_price / p['entry'] - 1) * 100
     return pct if p['side'] == 'LONG' else -pct
 
@@ -213,21 +288,25 @@ def _bump(state, kind):
 def scoreboard_line(state) -> str:
     sb = state.get('scoreboard') or {}
     if not sb.get('total'):
-        return '📋 آمار عملکرد: هنوز پیشنهادی بسته نشده'
+        return '📋 آمار عملکرد: هنوز اسکلپی بسته نشده'
     w, l, b = sb.get('win', 0), sb.get('loss', 0), sb.get('be', 0)
     tot = w + l
     rate = f'{fa(int(round(w / tot * 100)))}٪' if tot else '—'
-    return f'📋 آمار عملکرد تا امروز: {fa(w)} برد، {fa(l)} باخت، {fa(b)} سر به سر — نرخ برد {rate}'
+    return f'📋 آمار تا الان: {fa(w)} برد، {fa(l)} باخت، {fa(b)} سر به سر — نرخ برد {rate}'
 
 
 def close_and_report(state, p, exit_price, kind, now) -> str:
-    """بستن پیشنهاد + پیام نتیجه + به‌روزرسانی آمار. kind: TP2 / SL / EXPIRED"""
+    """بستن اسکلپ + پیام نتیجه + به‌روزرسانی آمار. kind: TP3 / TP2 / SL / EXPIRED"""
     fav = _fav_pct(p, exit_price)
     stop_pct = p['r'] / p['entry'] * 100
     r_mult = fav / stop_pct if stop_pct else 0.0
     side_fa = 'خرید (لانگ)' if p['side'] == 'LONG' else 'فروش (شورت)'
 
-    if kind == 'TP2':
+    if kind == 'TP3':
+        _bump(state, 'win')
+        title, emoji = 'هدف سوم رسید — برد کامل', '📗'
+        verdict = f'برد {fa(round(fav, 1))}٪ (+۳R)'
+    elif kind == 'TP2':
         _bump(state, 'win')
         title, emoji = 'هدف دوم رسید — برد کامل', '📗'
         verdict = f'برد {fa(round(fav, 1))}٪ (+۲R)'
@@ -240,28 +319,28 @@ def close_and_report(state, p, exit_price, kind, now) -> str:
             _bump(state, 'loss')
             title, emoji = 'حد ضرر خورد', '📕'
             verdict = f'باخت {fa(round(abs(fav), 1))}٪ ({fa(round(r_mult, 1))}R)'
-    else:  # EXPIRED
+    else:  # EXPIRED (تایم‌استاپ ۹۰ دقیقه)
         if r_mult >= 0.3:
             _bump(state, 'win')
-            title, emoji = 'مهلت تمام شد — در جهت درست', '📗'
+            title, emoji = 'تایم‌استاپ — در جهت درست بود', '📗'
             verdict = f'برد {fa(round(fav, 1))}٪ ({fa(round(r_mult, 1))}R)'
         elif r_mult <= -0.3:
             _bump(state, 'loss')
-            title, emoji = 'مهلت تمام شد — جهت اشتباه بود', '📕'
+            title, emoji = 'تایم‌استاپ — جهت اشتباه بود', '📕'
             verdict = f'باخت {fa(round(abs(fav), 1))}٪ ({fa(round(r_mult, 1))}R)'
         else:
             _bump(state, 'be')
-            title, emoji = 'مهلت تمام شد — بی‌نتیجه', '⚪'
+            title, emoji = 'تایم‌استاپ — بی‌نتیجه', '⚪'
             verdict = f'{fa(round(fav, 1))}٪ (~۰R)'
 
     lines = [
-        f'{emoji} <b>نتیجه پیشنهاد قبلی — {title}</b>',
+        f'{emoji} <b>نتیجه اسکلپ قبلی — {title}</b>',
         '',
         f'جهت: {side_fa} | ورود: ${p["entry"]:.4f} | خروج: ${exit_price:.4f}',
         f'نتیجه: <b>{verdict}</b>',
         '',
         scoreboard_line(state),
-        'هر پیشنهاد ثبت و نمره‌دهی می‌شود — اگر نرخ برد بد شود، خودم صریح می‌گویم.',
+        'هر اسکلپ ثبت و نمره‌دهی می‌شود — اگر نرخ برد بد شود، خودم صریح می‌گویم.',
     ]
     state['proposal'] = None
     state['last_proposal_close'] = now.isoformat()
@@ -272,22 +351,27 @@ def close_and_report(state, p, exit_price, kind, now) -> str:
 # تیک ایجنت — هر ۱۵ دقیقه در monitor_action اجرا می‌شود
 # ============================================================
 def agent_tick(state, signals, now) -> list:
-    """پیگیری پیشنهاد باز + انقضا + ساخت پیشنهاد جدید. خروجی: پیام‌های آماده ارسال."""
+    """پیگیری اسکلپ باز + تایم‌استاپ + ساخت اسکلپ جدید. خروجی: پیام‌های آماده ارسال."""
     msgs = []
     price = (signals.get('price') or {}).get('last')
 
-    # --- پیگیری پیشنهاد باز ---
+    # --- پیگیری اسکلپ باز ---
     p = state.get('proposal')
     if p and price:
+        tp3 = p.get('tp3', p['tp2'])
         if p['side'] == 'LONG':
             hit_sl = price <= p['stop']
             hit_tp1 = price >= p['tp1']
             hit_tp2 = price >= p['tp2']
+            hit_tp3 = price >= tp3
         else:
             hit_sl = price >= p['stop']
             hit_tp1 = price <= p['tp1']
             hit_tp2 = price <= p['tp2']
-        if hit_tp2:
+            hit_tp3 = price <= tp3
+        if hit_tp3:
+            msgs.append(close_and_report(state, p, tp3, 'TP3', now))
+        elif hit_tp2:
             msgs.append(close_and_report(state, p, p['tp2'], 'TP2', now))
         elif hit_sl:
             msgs.append(close_and_report(state, p, p['stop'], 'SL', now))
@@ -298,22 +382,22 @@ def agent_tick(state, signals, now) -> list:
             side_fa = 'خرید (لانگ)' if p['side'] == 'LONG' else 'فروش (شورت)'
             msgs.append(
                 '🎯 <b>هدف اول رسید</b>\n\n'
-                f'پیشنهاد {side_fa} | ورود ${p["entry"]:.4f}\n'
+                f'اسکلپ {side_fa} | ورود ${p["entry"]:.4f}\n'
                 'حد ضرر به نقطه ورود منتقل شد — این معامله دیگر ضرر ندارد.\n'
-                f'هدف دوم: ${p["tp2"]:.4f}'
+                f'هدف دوم: ${p["tp2"]:.4f} | هدف سوم: ${tp3:.4f}'
             )
 
-    # --- انقضا ---
+    # --- تایم‌استاپ ۹۰ دقیقه ---
     p = state.get('proposal')
     if p and price:
         try:
             created = datetime.fromisoformat(p['created'])
-            if (now - created) > timedelta(hours=PROPOSAL_EXPIRE_HOURS):
+            if (now - created) > timedelta(minutes=PROPOSAL_EXPIRE_MIN):
                 msgs.append(close_and_report(state, p, price, 'EXPIRED', now))
         except Exception:
             pass
 
-    # --- پیشنهاد جدید (فقط اگر باز نیست و کول‌داون گذشت) ---
+    # --- اسکلپ جدید (فقط اگر باز نیست و کول‌داون گذشت) ---
     if not state.get('proposal') and price:
         lc = state.get('last_proposal_close')
         if lc:
