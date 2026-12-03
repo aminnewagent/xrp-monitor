@@ -79,25 +79,56 @@ def fmt_time(dt) -> str:
 # ============================================================
 # تلگرام
 # ============================================================
-def send_telegram(message: str) -> bool:
+# حد تلگرام برای هر پیام HTML: 4096 کاراکتر
+TG_MAX_LEN = 3800  # مارجین امن برای کاراکترهای فارسی و HTML tags
+
+def _tg_send_chunk(text: str) -> bool:
+    """ارسال یک chunk به تلگرام (بدون split)."""
     if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
-        print("\n" + "=" * 50 + "\n[DRY RUN - بدون توکن تلگرام]\n" + message + "\n" + "=" * 50)
+        print("\n" + "=" * 50 + "\n[DRY RUN]\n" + text + "\n" + "=" * 50)
         return True
     try:
-        if len(message) > 4000:
-            message = message[:4000] + "\n..."
         url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
         r = requests.post(url, data={
-            'chat_id': TELEGRAM_CHAT_ID, 'text': message, 'parse_mode': 'HTML',
+            'chat_id': TELEGRAM_CHAT_ID, 'text': text, 'parse_mode': 'HTML',
         }, timeout=30)
         if r.status_code == 200:
-            logger.info("✓ پیام تلگرام ارسال شد")
             return True
         logger.error(f"خطای تلگرام {r.status_code}: {r.text[:200]}")
         return False
     except Exception as e:
         logger.error(f"خطا در ارسال: {e}")
         return False
+
+
+def send_telegram(message: str) -> bool:
+    """اصلاح باگ #5: به‌جای truncate، پیام به چند بخش split می‌شود.
+    truncate کردن می‌توانست حد ضرر/هدف ۳/دلایل آخر را گم کند."""
+    if len(message) <= TG_MAX_LEN:
+        ok = _tg_send_chunk(message)
+        if ok:
+            logger.info("✓ پیام تلگرام ارسال شد")
+        return ok
+    # split با احترام به خطوط (در حد ممکن از وسط خط نشکنیم)
+    lines = message.split('\n')
+    chunks = []
+    cur = ''
+    for ln in lines:
+        candidate = (cur + '\n' + ln) if cur else ln
+        if len(candidate) > TG_MAX_LEN and cur:
+            chunks.append(cur)
+            cur = ln
+        else:
+            cur = candidate
+    if cur:
+        chunks.append(cur)
+    ok_count = 0
+    for i, c in enumerate(chunks):
+        prefix = f'({i+1}/{len(chunks)}) ' if len(chunks) > 1 else ''
+        if _tg_send_chunk(prefix + c):
+            ok_count += 1
+    logger.info(f"✓ پیام تلگرام ارسال شد: {ok_count}/{len(chunks)} بخش")
+    return ok_count == len(chunks)
 
 
 # ============================================================
@@ -123,7 +154,12 @@ def save_state(state: dict):
 # بلوک‌های متن
 # ============================================================
 def conf_lines(tf: str, direction: str, raw_conf: float) -> list:
-    """درصد اطمینان + توضیح ساده اینکه این عدد واقعا یعنی چه."""
+    """درصد اطمینان + توضیح ساده اینکه این عدد واقعا یعنی چه.
+
+    اصلاح باگ #8: برای NEUTRAL، تعریف «برد» = «قیمت در ۲ کندل بعد کم‌نوسان ماند»،
+    نه سودآوری واقعی. این شفاف اعلام می‌شود تا کاربر بداند درصد بالا در NEUTRAL
+    به معنی «فرصت سود» نیست، بلکه «دقت تشخیص رنج» است.
+    """
     calib = calibrated_conf(tf, direction, raw_conf)
     if calib is None:
         return [
@@ -134,18 +170,24 @@ def conf_lines(tf: str, direction: str, raw_conf: float) -> list:
     conf = int(round(conf))
     if direction == 'UP':
         outcome = 'قیمت بالا رفت'
+        caveat = ''
     elif direction == 'DOWN':
         outcome = 'قیمت پایین رفت'
+        caveat = ''
     else:
-        outcome = 'بازار کم‌نوسان ماند'
+        outcome = 'بازار کم‌نوسان ماند (قیمت در محدوده ماند)'
+        caveat = f'\n↳ توجه: این «برد» یعنی تشخیص درست رنج بود، نه فرصت سود'
     if how in ('جهت+بازه', 'جهت'):
         expl = f'↳ در {fa(n)} وضعیت مشابه گذشته، در {fa(conf)}٪ موارد {outcome}'
     else:
         expl = f'↳ در {fa(n)} وضعیت گذشتهٔ این تایم‌فریم، در {fa(conf)}٪ موارد فراخوان سیستم درست بود'
-    return [
+    lines = [
         f'🎯 اطمینان: <b>{fa(conf)}٪</b>',
         expl,
     ]
+    if caveat:
+        lines.append(caveat)
+    return lines
 
 
 def detail_lines(detail) -> list:
