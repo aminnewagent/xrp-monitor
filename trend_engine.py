@@ -12,7 +12,8 @@ Trend Monitor Engine - deterministic, no lookahead, no ML hype
   - RSI (مومنتوم)                    وزن 5%
 
 امتیاز نهایی S ∈ [-1, +1]:
-  S >= +0.25 → صعودی | S <= -0.25 → نزولی | غیر این → خنثی/رنج
+  S >= +0.40 → صعودی | S <= -0.40 → نزولی | غیر این → خنثی/رنج
+  (آستانه ۰.۴۰ عمدی: سیگنال ضعیف صادر نمی‌شود — صبر می‌کنیم تا روند قوی‌تر شود)
 
 درصد اطمینان: اگر فایل calibration.json موجود باشد، درصد نمایشی =
 نرخ برد واقعی تاریخیِ فراخوان‌های مشابه (همان تایم‌فریم + همان جهت + همان بازه اطمینان).
@@ -140,7 +141,11 @@ def confirmed_swings(swings, t: int, order: int = 3):
 
 
 def supertrend_dir(df: pd.DataFrame, period: int = 10, mult: float = 3.0) -> np.ndarray:
-    """جهت Supertrend: +1 صعودی، -1 نزولی (causal)."""
+    """جهت Supertrend: +1 صعودی، -1 نزولی (causal).
+
+    اصلاح: در دوره اول ATR (تا کندل period-1)، fu/fl به‌جای 0 با hl2 مقداردهی
+    می‌شوند تا c[i] > 0 همیشه true نشود و جهت اولین کندل‌ها همیشه +1 قفل نشود.
+    """
     h, l, c = df['high'].values, df['low'].values, df['close'].values
     atr = df['atr'].values
     n = len(c)
@@ -154,8 +159,9 @@ def supertrend_dir(df: pd.DataFrame, period: int = 10, mult: float = 3.0) -> np.
         if np.isnan(atr[i]) or np.isnan(bu[i]) or np.isnan(bl[i]):
             if i > 0:
                 d[i] = d[i - 1]
-                fu[i] = fu[i - 1] if not np.isnan(fu[i - 1]) else 0
-                fl[i] = fl[i - 1] if not np.isnan(fl[i - 1]) else 0
+                # مقدار قبلی را نگه دار؛ اگر نبود، hl2 جایگزین می‌شود (نه 0)
+                fu[i] = fu[i - 1] if not np.isnan(fu[i - 1]) else hl2[i]
+                fl[i] = fl[i - 1] if not np.isnan(fl[i - 1]) else hl2[i]
             continue
         if i == 0 or np.isnan(fu[i - 1]):
             fu[i], fl[i], d[i] = bu[i], bl[i], 1
@@ -406,6 +412,8 @@ def get_all_signals() -> dict:
         sig = score_at(df, sh, sl, len(df) - 1)
         sig['fa'] = cfg['fa']
         sig['last_close'] = float(df['close'].iloc[-1])
+        sig['last_high'] = float(df['high'].iloc[-1])    # high/low آخرین کندل بسته‌شده
+        sig['last_low'] = float(df['low'].iloc[-1])
         sig['close_time'] = str(df.index[-1])
         sigs[tf] = sig
 
@@ -422,6 +430,8 @@ def get_all_signals() -> dict:
         sig = score_at(df, sh, sl, len(df) - 1, daily_bias=daily_bias)
         sig['fa'] = cfg['fa']
         sig['last_close'] = float(df['close'].iloc[-1])
+        sig['last_high'] = float(df['high'].iloc[-1])    # high/low آخرین کندل بسته‌شده
+        sig['last_low'] = float(df['low'].iloc[-1])
         sig['close_time'] = str(df.index[-1])
         sigs[tf] = sig
 
@@ -445,3 +455,28 @@ def get_all_signals() -> dict:
 
 def tehran_now() -> datetime:
     return datetime.now(timezone(timedelta(hours=3, minutes=30)))
+
+
+def recent_15m_extremes(since_dt) -> tuple:
+    """بالاترین high و پایین‌ترین low کندل‌های ۱۵m که بعد از since_dt بسته شده‌اند.
+
+    کاربرد: hit-detection کامل برای ایجنت اسکلپ. اگر GitHub Actions یک اسلات ۱۵دقیقه‌ای
+    را کامل skip کند، کندل آن اسلات هیچ‌وقت «آخرین کندل بسته‌شده» در هیچ تیکی دیده نمی‌شود.
+    این تابع همه کندل‌های از زمان ورود تا الان را fetch و extreme می‌دهد → حفره skip بسته می‌شود.
+
+    برمی‌گرداند: (max_high, min_low) یا (None, None) اگر داده ناکافی/خطا.
+    فقط کندل‌هایی با close_time > since_dt شمارش می‌شوند (کاملاً بعد از ورود).
+    نکته: کندلِ در حال تشکیلِ لحظه ورود هم شامل می‌شود (close_time > since_dt) —
+    بخش پیش از ورودِ آن کندل ناچیز است و با منطق محافظه‌کارانه SL-first سازگار است.
+    """
+    try:
+        df = fetch_klines('15m', 12)  # ۱۲ کندل = ۳ ساعت (بیش از عمر ۹۰دقیقه‌ای اسکلپ)
+        if df is None or len(df) == 0:
+            return None, None
+        since_ms = int(since_dt.timestamp() * 1000)
+        sub = df[df['close_time_ms'] > since_ms]
+        if len(sub) == 0:
+            return None, None
+        return float(sub['high'].max()), float(sub['low'].min())
+    except Exception:
+        return None, None
