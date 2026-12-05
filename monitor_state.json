@@ -10,8 +10,8 @@
     "4h": "2026-12-03T17:01:12.699616+03:30"
   },
   "last_daily": "2026-12-04",
-  "last_4h_slot": "2026-12-05_0",
-  "last_hourly_slot": "2026-12-05_3",
+  "last_4h_slot": "2026-12-05_4",
+  "last_hourly_slot": "2026-12-05_4",
   "proposal": {
     "side": "SHORT",
     "entry": 0.727,
@@ -31,8 +31,8 @@
     "created": "2026-12-05T03:10:20.358209+03:30",
     "status": "OPEN",
     "be_moved": false,
-    "max_high": null,
-    "min_low": null,
+    "max_high": 0.7414,
+    "min_low": 0.7072,
     "reasons": [
       "۱۵ دقیقه: مومنتوم نزولی شروع شد (Supertrend چرخید + ADX بالای ۲۰)",
       "قدرت روند ۱۵m: ۴۲ از ۱۰۰",
