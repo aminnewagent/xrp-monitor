@@ -11,43 +11,13 @@
   },
   "last_daily": "2026-12-05",
   "last_4h_slot": "2026-12-05_16",
-  "last_hourly_slot": "2026-12-05_16",
-  "proposal": {
-    "side": "SHORT",
-    "entry": 0.7143,
-    "grade": "with_trend",
-    "stop": 0.7317,
-    "tp1": 0.6969,
-    "tp2": 0.6796,
-    "tp3": 0.6622,
-    "r": 0.0174,
-    "qty": 576.1,
-    "notional": 411.52,
-    "risk_amt": 10.0,
-    "conf": 63,
-    "conf_source": "کالیبره",
-    "capital": 1000.0,
-    "risk_pct": 1.0,
-    "created": "2026-12-05T16:54:30.550214+03:30",
-    "status": "OPEN",
-    "be_moved": false,
-    "max_high": null,
-    "min_low": null,
-    "reasons": [
-      "۱۵ دقیقه: مومنتوم نزولی شروع شد (Supertrend چرخید + ADX بالای ۲۰)",
-      "قدرت روند ۱۵m: ۲۷ از ۱۰۰",
-      "در ۱۵m فروشندگان غالب‌اند (DI- از DI+ بزرگ‌تر)",
-      "در معاملات واقعی بایننس ۱۵m فروشندگان فعال‌ترند",
-      "۱ ساعته: نزولی 🔽 — مخالف نیست",
-      "روزانه: نزولی 🔽 — هم‌جهت با اسکلپ (با روند روزانه)"
-    ],
-    "size_note": ""
-  },
+  "last_hourly_slot": "2026-12-05_17",
+  "proposal": null,
   "scoreboard": {
-    "total": 8,
+    "total": 9,
     "win": 1,
-    "loss": 4,
+    "loss": 5,
     "be": 3
   },
-  "last_proposal_close": "2026-12-05T06:00:24.729554+03:30"
+  "last_proposal_close": "2026-12-05T17:56:45.455965+03:30"
 }
