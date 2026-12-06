@@ -3,7 +3,7 @@
     "1w": "NEUTRAL",
     "1d": "DOWN",
     "4h": "DOWN",
-    "1h": "DOWN",
+    "1h": "NEUTRAL",
     "15m": "NEUTRAL"
   },
   "last_flip": {
@@ -11,7 +11,7 @@
   },
   "last_daily": "2026-12-06",
   "last_4h_slot": "2026-12-06_12",
-  "last_hourly_slot": "2026-12-06_13",
+  "last_hourly_slot": "2026-12-06_14",
   "proposal": null,
   "scoreboard": {
     "total": 9,
