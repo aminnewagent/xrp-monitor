@@ -4,14 +4,14 @@
     "1d": "DOWN",
     "4h": "DOWN",
     "1h": "NEUTRAL",
-    "15m": "DOWN"
+    "15m": "NEUTRAL"
   },
   "last_flip": {
     "4h": "2026-12-03T17:01:12.699616+03:30"
   },
   "last_daily": "2026-12-08",
   "last_4h_slot": "2026-12-08_16",
-  "last_hourly_slot": "2026-12-08_21",
+  "last_hourly_slot": "2026-12-08_22",
   "proposal": null,
   "scoreboard": {
     "total": 11,
