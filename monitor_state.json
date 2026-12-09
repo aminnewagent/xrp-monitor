@@ -2,7 +2,7 @@
   "directions": {
     "1w": "NEUTRAL",
     "1d": "DOWN",
-    "4h": "DOWN",
+    "4h": "NEUTRAL",
     "1h": "NEUTRAL",
     "15m": "NEUTRAL"
   },
@@ -10,8 +10,8 @@
     "4h": "2026-12-03T17:01:12.699616+03:30"
   },
   "last_daily": "2026-12-09",
-  "last_4h_slot": "2026-12-09_16",
-  "last_hourly_slot": "2026-12-09_18",
+  "last_4h_slot": "2026-12-09_20",
+  "last_hourly_slot": "2026-12-09_20",
   "proposal": null,
   "scoreboard": {
     "total": 11,
