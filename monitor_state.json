@@ -4,15 +4,44 @@
     "1d": "DOWN",
     "4h": "NEUTRAL",
     "1h": "DOWN",
-    "15m": "NEUTRAL"
+    "15m": "DOWN"
   },
   "last_flip": {
     "4h": "2026-12-03T17:01:12.699616+03:30"
   },
   "last_daily": "2026-12-11",
   "last_4h_slot": "2026-12-11_16",
-  "last_hourly_slot": "2026-12-11_17",
-  "proposal": null,
+  "last_hourly_slot": "2026-12-11_19",
+  "proposal": {
+    "side": "SHORT",
+    "entry": 0.7647,
+    "grade": "with_trend",
+    "stop": 0.7705,
+    "tp1": 0.7589,
+    "tp2": 0.753,
+    "tp3": 0.7472,
+    "r": 0.0058,
+    "qty": 1307.7,
+    "notional": 1000.0,
+    "risk_amt": 7.65,
+    "conf": 63,
+    "conf_source": "کالیبره",
+    "capital": 1000.0,
+    "risk_pct": 1.0,
+    "created": "2026-12-11T19:07:10.481022+03:30",
+    "status": "OPEN",
+    "be_moved": false,
+    "max_high": null,
+    "min_low": null,
+    "reasons": [
+      "۱۵ دقیقه: مومنتوم نزولی شروع شد (Supertrend چرخید + ADX بالای ۲۰)",
+      "قدرت روند ۱۵m: ۲۳ از ۱۰۰",
+      "در ۱۵m فروشندگان غالب‌اند (DI- از DI+ بزرگ‌تر)",
+      "۱ ساعته: نزولی 🔽 — مخالف نیست",
+      "روزانه: نزولی 🔽 — هم‌جهت با اسکلپ (با روند روزانه)"
+    ],
+    "size_note": " — ریسک واقعی به ۰.۷۷٪ کاهش یافت (حد ضرر تنگ بود، حجم به سقف بدون اهرم رسید)"
+  },
   "scoreboard": {
     "total": 14,
     "win": 1,
