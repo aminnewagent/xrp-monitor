@@ -11,32 +11,13 @@
   },
   "last_daily": "2026-12-17",
   "last_4h_slot": "2026-12-17_12",
-  "last_hourly_slot": "2026-12-17_13",
-  "proposal": {
-    "side": "SHORT",
-    "entry": 0.756,
-    "stop": 0.762,
-    "tp": 0.7439,
-    "r": 0.006,
-    "qty": 1322.8,
-    "notional": 1000.0,
-    "risk_amt": 8.0,
-    "rsi": 80,
-    "capital": 1000.0,
-    "risk_pct": 1.0,
-    "created": "2026-12-17T11:07:22.767908+03:30",
-    "status": "OPEN",
-    "max_high": 0.7592,
-    "min_low": 0.7541,
-    "reason": "RSI 80 (اشباع خرید) + فاصله 3.1×ATR از EMA20 — انتظار بازگشت به میانگین",
-    "stop_pct": 0.8,
-    "size_note": " — ریسک واقعی به ۰.۸٪ کاهش یافت"
-  },
+  "last_hourly_slot": "2026-12-17_14",
+  "proposal": null,
   "scoreboard": {
-    "total": 15,
+    "total": 16,
     "win": 1,
-    "loss": 9,
+    "loss": 10,
     "be": 5
   },
-  "last_proposal_close": "2026-12-11T20:36:32.263027+03:30"
+  "last_proposal_close": "2026-12-17T14:43:11.792612+03:30"
 }
