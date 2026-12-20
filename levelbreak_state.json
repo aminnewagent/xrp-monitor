@@ -21807,12 +21807,12 @@
           "close_break": null
         },
         "4h": {
-          "scanned_through": "2026-12-20T20:00:00",
+          "scanned_through": "2026-12-20T16:00:00",
           "wick_break": null,
           "close_break": null
         },
         "1d": {
-          "scanned_through": "2026-12-20T20:00:00",
+          "scanned_through": "2026-12-19T00:00:00",
           "wick_break": null,
           "close_break": null
         }
