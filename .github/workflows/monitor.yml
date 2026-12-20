@@ -1,19 +1,18 @@
-name: XRP Trend Monitor
+name: XRP LevelBreak Monitor
 
 on:
   schedule:
-    # هر 15 دقیقه - زمان‌بندی دقیق پیام‌ها داخل خود ربات است (به وقت تهران)
     - cron: '*/15 * * * *'
   workflow_dispatch:
     inputs:
       force:
-        description: 'تست فوری: ارسال اجباری گزارش کامل (نادیده گرفتن ضدتکرار)'
+        description: 'تست فوری: ارسال گزارش وضعیت'
         type: boolean
         required: false
         default: false
 
 concurrency:
-  group: trend-monitor
+  group: xrp-levelbreak-monitor
   cancel-in-progress: false
 
 jobs:
@@ -22,39 +21,32 @@ jobs:
     timeout-minutes: 8
     permissions:
       contents: write
-
     steps:
       - name: Checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v4
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Setup Python
-        uses: actions/setup-python@v6
+        uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-          cache: 'pip'
-
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
           pip install -r requirements.txt
-
-      - name: Run Trend Monitor
+      - name: Run monitor
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          # اختیاری — اگر خالی باشد پیش‌فرض: سرمایه 1000 دلار، ریسک 1٪
-          TRADING_CAPITAL_USDT: ${{ secrets.TRADING_CAPITAL_USDT }}
-          RISK_PER_TRADE_PCT: ${{ secrets.RISK_PER_TRADE_PCT }}
-          FORCE: ${{ github.event.inputs.force }}
+          FORCE: ${{ inputs.force }}
         run: python monitor_action.py
-
-      - name: Commit monitor state
+      - name: Commit state
         if: always()
         run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
-          git add monitor_state.json 2>/dev/null || true
-          git diff --cached --quiet || git commit -m "Monitor state [skip ci]"
-          git push 2>/dev/null || echo "Push failed or no changes"
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          if [ -f levelbreak_state.json ]; then
+            git add levelbreak_state.json
+            git diff --staged --quiet || git commit -m "update levelbreak state [skip ci]" || true
+            git push || true
+          fi
