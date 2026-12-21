@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-سیستم رصد شکست سطح XRP/USDT — نسخه ۲ (تک‌فایل، فقط گزارش‌دهی)
+سیستم رصد شکست سطح XRP/USDT — نسخه ۲ (تک‌فایل — گزارش خودکار + پاسخ به دستور)
 ================================================================
 این فایل جایگزین کامل سیستم قبلی است. با گذاشتن آن در ریپو:
   - فایل قدیمی levelbreak_agent.py باید حذف شود (این فایل خودکفاست و به آن وابسته نیست)
@@ -15,14 +15,18 @@
      و کندلِ تشخیص جداگانه اعلام می‌شود — اگر این دو متفاوت باشند، پیام صریح توضیح می‌دهد
   ✅ هر رخداد اعلام‌شده، دوباره روی داده‌ی خام بازبینی می‌شود و شمارش کلی تأییدها در پیام می‌آید
   ✅ اگر ارسال تلگرام ناموفق باشد، گزارش در ران بعدی دوباره تلاش می‌شود (صف ارسال در state)
-  ❌ هیچ پیامی از تلگرام خوانده نمی‌شود (بدون دستور، بدون getUpdates)
-  ❌ هیچ معامله‌ای انجام نمی‌شود — فقط گزارش
+  ✅ دستورهای متنیِ چتِ خودمان خوانده و پاسخ داده می‌شود (getUpdates فقط در ران کرون):
+       «بررسی 15 دقیقه / 1 ساعته / 4 ساعته / روزانه» → گزارش سطوح همان تایم‌فریم
+       «وضعیت» → گزارش کلی رصد
+     پاسخ با ران بعدی کرون می‌آید (حداکثر ~۱۵ دقیقه) — فقط پیام‌های متنیِ چتِ ثبت‌شده، هیچ محتوای دیگری پردازش نمی‌شود
+  ❌ هیچ معامله‌ای انجام نمی‌شود — فقط گزارش خودکار و پاسخ به دستور
 
 تعریف‌ها قفل‌اند: بافر صفر، فقط کندل بسته‌شده، بدون هیچ اندیکاتور (فقط high/low/close).
 «شکسته شد» فقط یک واقعیت است — هیچ پیش‌بینی‌ای درباره‌ی ادامه‌ی حرکت نیست.
 """
 import os
 import sys
+import re
 import json
 import logging
 from datetime import datetime, timezone, timedelta
@@ -171,6 +175,7 @@ def new_state():
     return {'version': STATE_VERSION, 'initialized': False,
             'levels': [], 'next_id': 1, 'last_events': [], 'pending': [],
             'synced_through': {tf: None for tf in TIMEFRAMES},
+            'last_update_id': 0,
             'total_detected': 0, 'total_verified': 0, 'verify_failures': []}
 
 
@@ -361,7 +366,7 @@ def count_line(state):
 
 # ---------- پیام‌ها ----------
 # نام خوانا برای تایم‌فریم‌ها — در بدنه‌ی پیام از این استفاده می‌شود نه برچسب کوتاه
-TF_FA_NAME = {'1h': '۱ ساعته', '4h': '۴ ساعته', '1d': 'روزانه (1D)'}
+TF_FA_NAME = {'15m': '۱۵ دقیقه', '1h': '۱ ساعته', '4h': '۴ ساعته', '1d': 'روزانه (1D)'}
 
 
 def _tf_short(tf):
@@ -438,7 +443,7 @@ def bootstrap_message(state):
         "شکست ویک = عبور سایه از سطح؛ شکست کلوز = بسته‌شدن کندل پشت سطح.\n"
         "شکست‌های تاریخیِ قبل از این لحظه اطلاع داده نمی‌شوند — شمارش از صفر شروع می‌شود.\n\n"
         "هر رخداد اعلام‌شده دوباره روی داده‌ی خام بازبینی می‌شود و شمارش تأییدها در پیام می‌آید.\n"
-        "فقط گزارش — بدون دستور، بدون خواندن پیام، بدون ترید. بدون هیچ اندیکاتور — فقط high/low/close.")
+        "فقط گزارش و پاسخ به دستور — بدون ترید. بدون هیچ اندیکاتور — فقط high/low/close.")
 
 
 def status_report(state, tf_map):
@@ -548,6 +553,140 @@ def send_telegram(message):
     return ok == len(chunks)
 
 
+# ---------- دستورهای تلگرام (دوطرفه — فقط پیام‌های متنیِ چتِ ثبت‌شده) ----------
+FA_TO_EN_DIGITS = str.maketrans('۰۱۲۳۴۵۶۷۸۹', '0123456789')
+# ترتیب مهم است: اولویت تطبیق 15 دقیقه → 4 ساعته → 1 ساعته → روزانه
+TF_PATTERNS = (
+    ('15m', re.compile(r'15\s*(m\b|دقیقه)|(^|\D)15m')),
+    ('4h', re.compile(r'4\s*(h\b|ساعته)|(^|\D)4h|چهار\s*ساعته')),
+    ('1h', re.compile(r'1\s*(h\b|ساعته)|(^|\D)1h|یک\s*ساعته|ساعته')),
+    ('1d', re.compile(r'1\s*(d\b|روزه\b|روزانه)|(^|\D)1d|روزانه|دیلی|یک\s*روزه')),
+)
+HELP_TEXT = (
+    "🤖 دستورها — کافیست به همین بوت بنویسی:\n"
+    "• «بررسی 15 دقیقه» / «بررسی 1 ساعته» / «بررسی 4 ساعته» / «بررسی روزانه»\n"
+    "  → نزدیک‌ترین سوینگ‌های تأییدشده‌ی همان تایم‌فریم بالا و زیر قیمت + وضعیت هر سطح\n"
+    "    (دست‌نخورده / ویک خورده — سطح سرِ پاست / شکسته — کلوز از آن گذشت)\n"
+    "• «وضعیت» → گزارش کلی رصد (کندل‌ها، سطح‌های فعال، آخرین رخدادها، شمارش)\n"
+    "پاسخ با ران بعدی کرون می‌رسد — حداکثر ~۱۵ دقیقه.\n"
+    "فقط پیام‌های متنی همین چت خوانده می‌شوند؛ هیچ محتوای دیگری پردازش نمی‌شود.")
+
+
+def _norm_text(text):
+    t = text.lower().translate(FA_TO_EN_DIGITS).replace('\u200c', ' ')
+    return ' '.join(t.split())
+
+
+def parse_command(text):
+    """خروجی: ('check', tf) | ('status',) | ('help',)"""
+    t = _norm_text(text)
+    if not t:
+        return ('help',)
+    if 'وضعیت' in t or 'status' in t:
+        return ('status',)
+    for tf, pat in TF_PATTERNS:
+        if pat.search(t):
+            return ('check', tf)
+    return ('help',)
+
+
+def check_report(tf):
+    """گزارش سطوح یک تایم‌فریم روی داده‌ی خام — همان تعریف رصد خودکار
+    (سوینگ فرکتالی order=2، بافر صفر، فقط کندل بسته‌شده).
+    تایم‌فریم 15m فقط همین‌جا (با دستور) بررسی می‌شود و جزو رصد خودکار نیست."""
+    df = fetch_klines(tf, limit=LOOKBACK)
+    if df is None or len(df) < SWING_ORDER * 2 + 3:
+        return f"⚠️ دریافت داده‌ی {tf.upper()} ناموفق یا ناکافی بود — با ران بعدی دوباره امتحان کن."
+    fa_name = TF_FA_NAME.get(tf, tf.upper())
+    close = float(df['close'].values[-1])
+    sh, sl = find_swings(df)
+    entries = []
+    for kind, swings, direction in (('سقف', sh, 'up'), ('کف', sl, 'down')):
+        for pos, price in swings:
+            conf_idx = min(pos + SWING_ORDER, len(df) - 1)
+            res = scan_level(df, conf_idx, float(price), direction)
+            if res['close_idx'] is not None:
+                status = 'شکسته — کلوز از آن گذشت'
+            elif res['wick_idx'] is not None:
+                status = 'ویک خورده — سطح سرِ پاست'
+            else:
+                status = 'دست‌نخورده'
+            entries.append({'kind': kind, 'price': float(price), 'formed': df.index[pos],
+                            'status': status, 'dist': abs(float(price) - close)})
+    above = sorted((e for e in entries if e['price'] > close), key=lambda e: e['dist'])[:4]
+    below = sorted((e for e in entries if e['price'] < close), key=lambda e: e['dist'])[:4]
+    lines = [f"📋 <b>بررسی {fa_name} — {SYMBOL_DISPLAY}</b>", "",
+             f"آخرین کندل بسته‌شده: {fmt_time_tehran(df.index[-1])} — close {fmt_price(close)}", ""]
+    for title, group in (("بالای قیمت:", above), ("زیر قیمت:", below)):
+        lines.append(f"<b>{title}</b>")
+        if not group:
+            lines.append("• سطحی در پنجره‌ی ۱۰۰۰ کندلی وجود ندارد.")
+        for e in group:
+            lines.append(f"• {fmt_price(e['price'])} — سوینگ {e['kind']} — "
+                         f"شکل‌گیری {fmt_time_tehran(e['formed'])} — {e['status']}")
+        lines.append("")
+    lines.append("تعریف: سوینگ فرکتالی order=2، بافر صفر، فقط کندل بسته‌شده — همان تعریف رصد خودکار.")
+    if tf == '15m':
+        lines.append("تایم‌فریم 15 دقیقه فقط با همین دستور بررسی می‌شود و جزو رصد خودکار نیست.")
+    return '\n'.join(lines)
+
+
+def fetch_updates(offset):
+    """getUpdates با آفست — فقط پیام‌های متنی. خروجی: لیست آپدیت‌ها، یا None یعنی این ران دستور نادیده شود."""
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return []
+    try:
+        r = requests.get(f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/getUpdates",
+                         params={'offset': int(offset), 'timeout': 0, 'allowed_updates': '["message"]'},
+                         timeout=25)
+    except requests.exceptions.RequestException as e:
+        logger.warning(f"getUpdates ناموفق: {e}")
+        return None
+    if r.status_code == 409:
+        logger.warning("getUpdates تداخل — روی بوت webhook فعال است؛ دستورها این ران نادیده شد")
+        return None
+    if r.status_code != 200:
+        logger.warning(f"getUpdates {r.status_code} — دستورها نادیده شد")
+        return None
+    return r.json().get('result', [])
+
+
+def handle_commands(state, tf_map):
+    """پاسخ به دستورهای معلق کاربر — قبل از منطق تشخیص اجرا می‌شود.
+    فقط پیام‌های متنیِ چتِ ثبت‌شده پردازش می‌شوند؛ بقیه فقط با آفست رد می‌شوند.
+    آفست فقط وقتی جلو می‌رود که همه‌ی پاسخ‌ها موفق ارسال شده باشند —
+    وگرنه ران بعدی کل دسته دوباره تلاش می‌شود (پاسخ ممکن است یک‌بار تکرار شود؛ هیچ دستوری بی‌جواب نمی‌ماند)."""
+    if not TELEGRAM_BOT_TOKEN or not TELEGRAM_CHAT_ID:
+        return
+    offset = int(state.get('last_update_id') or 0) + 1
+    updates = fetch_updates(offset)
+    if updates is None or not updates:
+        return
+    max_id, all_sent = 0, True
+    for u in updates:
+        uid = int(u.get('update_id') or 0)
+        if uid > max_id:
+            max_id = uid
+        msg = u.get('message') or {}
+        chat = str((msg.get('chat') or {}).get('id', ''))
+        text = (msg.get('text') or '').strip()
+        if chat != str(TELEGRAM_CHAT_ID).strip() or not text:
+            continue   # پیام چت دیگر یا غیرمتنی — نادیده
+        cmd = parse_command(text)
+        if cmd[0] == 'check':
+            reply = check_report(cmd[1])
+        elif cmd[0] == 'status':
+            reply = status_report(state, tf_map) if state.get('initialized') \
+                else "سیستم هنوز فعال نشده — با ران بعدی کرون seed می‌شود و بعد جواب می‌دهم."
+        else:
+            reply = HELP_TEXT
+        if not send_telegram(reply):
+            all_sent = False
+            logger.warning("پاسخ دستور ارسال نشد — ران بعدی دوباره تلاش می‌شود")
+    if all_sent and max_id:
+        state['last_update_id'] = max_id
+
+
 def load_state():
     if os.path.exists(STATE_FILE):
         try:
@@ -583,6 +722,12 @@ def main():
         send_telegram(f"⚠️ خطا در دریافت داده‌ی {SYMBOL_DISPLAY} ({', '.join(bad).upper()}) — ران بعدی دوباره تلاش می‌شود.")
         sys.exit(1)
     logger.info(" | ".join(f"{tf.upper()}: {len(df)} کندل" for tf, df in tf_map.items()))
+
+    # دستورهای معلق کاربر — خطای این بخش هرگز منطق تشخیص را متوقف نمی‌کند
+    try:
+        handle_commands(state, tf_map)
+    except Exception as e:
+        logger.warning(f"پردازش دستورها خطا داد: {e}")
 
     if not state.get('initialized'):
         # seed: ثبت سوینگ‌ها و ثبت بی‌اعلانِ شکست‌های تاریخی
