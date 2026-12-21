@@ -384,7 +384,7 @@ def event_message(ev, state):
     det_name = TF_FA_NAME.get(ev['tf'], _tf_short(ev['tf']))
     ttype = 'شکست کلوز' if ev['type'] == 'close' else 'شکست ویک'
     icon = '🔴' if ev['direction'] == 'down' else '🟢'
-    d_fa = {'up': 'به بالا', 'down': 'به پایین'}.get(ev['direction'], ev['direction'])
+    d_fa = {'up': 'به سمت بالا', 'down': 'به سمت پایین'}.get(ev['direction'], ev['direction'])
     price = fmt_price(ev['price'])
     side_fa = 'بالای' if ev['direction'] == 'up' else 'زیر'
     lines = [
@@ -463,8 +463,9 @@ def status_report(state, tf_map):
         lines.append("آخرین رخدادها:")
         for ev in le[-5:]:
             ttype = 'کلوز' if ev['type'] == 'close' else 'ویک'
+            d_fa = 'به سمت بالا' if ev['direction'] == 'up' else 'به سمت پایین'
             tf_fa = _tf_short(ev['tf'])
-            lines.append(f"• {ev['label']} — {fmt_price(ev['price'])} — شکست {ttype} روی کندل {tf_fa} — "
+            lines.append(f"• {ev['label']} — {fmt_price(ev['price'])} — شکست {ttype} {d_fa} روی کندل {tf_fa} — "
                          f"{fmt_time_tehran(ev['candle_time'])} "
                          f"({'تأیید شد' if ev.get('verified') else 'نیازمند بررسی'})")
     else:
@@ -565,8 +566,8 @@ TF_PATTERNS = (
 HELP_TEXT = (
     "🤖 دستورها — کافیست به همین بوت بنویسی:\n"
     "• «بررسی 15 دقیقه» / «بررسی 1 ساعته» / «بررسی 4 ساعته» / «بررسی روزانه»\n"
-    "  → نزدیک‌ترین سوینگ‌های تأییدشده‌ی همان تایم‌فریم بالا و زیر قیمت + وضعیت هر سطح\n"
-    "    (دست‌نخورده / ویک خورده — سطح سرِ پاست / شکسته — کلوز از آن گذشت)\n"
+    "  → ناحیه‌های قیمتی همان تایم‌فریم (سطوحِ نزدیک به‌هم یک ناحیه می‌شوند) بالای و زیر قیمت،\n"
+    "    و وضعیت هر ناحیه در یک جمله: شکسته به سمت بالا / شکسته به سمت پایین / پابرجا\n"
     "• «وضعیت» → گزارش کلی رصد (کندل‌ها، سطح‌های فعال، آخرین رخدادها، شمارش)\n"
     "پاسخ با ران بعدی کرون می‌رسد — حداکثر ~۱۵ دقیقه.\n"
     "فقط پیام‌های متنی همین چت خوانده می‌شوند؛ هیچ محتوای دیگری پردازش نمی‌شود.")
@@ -590,9 +591,71 @@ def parse_command(text):
     return ('help',)
 
 
+# ---------- گروه‌بندی ناحیه‌ای سطوح (پاسخ ساده به دستور «بررسی») ----------
+# سطوحی که فاصله‌ی قیمتی‌شان کمتر از این درصد باشد → یک «ناحیه» (به‌جای چند عدد جدا)
+ZONE_GAP_PCT = 0.5
+
+STATUS_FA = {
+    'broken_up': 'شکسته به سمت بالا',
+    'broken_down': 'شکسته به سمت پایین',
+    'wick': 'سایه خورده — پابرجا',
+    'intact': 'دست‌نخورده',
+}
+
+
+def _cluster_zones(levels, gap_pct=None):
+    """سطوحِ مرتب‌شده بر اساس قیمت را به ناحیه‌گروه می‌کند: هر سطح با سطحِ قبلی مقایسه می‌شود؛
+    اگر فاصله‌ی نسبی‌شان ≤ gap_pct درصد باشد در همان ناحیه می‌مانند (گروه‌بندی زنجیره‌ای)."""
+    if not levels:
+        return []
+    gap_pct = ZONE_GAP_PCT if gap_pct is None else gap_pct
+    zones, cur = [], [levels[0]]
+    for lv in levels[1:]:
+        gap = abs(lv['price'] - cur[-1]['price']) / cur[-1]['price'] * 100.0
+        if gap <= gap_pct:
+            cur.append(lv)
+        else:
+            zones.append(cur)
+            cur = [lv]
+    zones.append(cur)
+    return zones
+
+
+def _zone_verdict(members):
+    """وضعیت یک ناحیه در یک جمله — شکسته‌ها اول، بعد پابرجاها."""
+    n = len(members)
+    bu = sum(1 for x in members if x['status'] == 'broken_up')
+    bd = sum(1 for x in members if x['status'] == 'broken_down')
+    wk = sum(1 for x in members if x['status'] == 'wick')
+    it = sum(1 for x in members if x['status'] == 'intact')
+    parts = []
+    if bu == n:
+        parts.append(STATUS_FA['broken_up'])
+    elif bu:
+        parts.append(f"{fa(bu)} سطح {STATUS_FA['broken_up']}")
+    if bd == n:
+        parts.append(STATUS_FA['broken_down'])
+    elif bd:
+        parts.append(f"{fa(bd)} سطح {STATUS_FA['broken_down']}")
+    held = wk + it
+    if held:
+        if held == n and wk == 0:
+            parts.append('دست‌نخورده')
+        elif held == n and it == 0:
+            parts.append(STATUS_FA['wick'])
+        elif wk:
+            parts.append(f"{fa(held)} سطح پابرجا ({fa(wk)} سایه خورده)")
+        else:
+            parts.append(f"{fa(held)} سطح دست‌نخورده")
+    return '، '.join(parts)
+
+
 def check_report(tf):
-    """گزارش سطوح یک تایم‌فریم روی داده‌ی خام — همان تعریف رصد خودکار
+    """گزارش ناحیه‌های قیمتی یک تایم‌فریم روی داده‌ی خام — همان تعریف رصد خودکار
     (سوینگ فرکتالی order=2، بافر صفر، فقط کندل بسته‌شده).
+    سطوحِ نزدیک به‌هم (فاصله ≤ ZONE_GAP_PCT درصد) یک «ناحیه» می‌شوند و وضعیت هر ناحیه
+    در یک جمله می‌آید: شکسته به سمت بالا / شکسته به سمت پایین / پابرجا.
+    جهت شکست از تعریف رصد می‌آید: سوینگ سقف = کلوز بالای سطح، سوینگ کف = کلوز زیر سطح.
     تایم‌فریم 15m فقط همین‌جا (با دستور) بررسی می‌شود و جزو رصد خودکار نیست."""
     df = fetch_klines(tf, limit=LOOKBACK)
     if df is None or len(df) < SWING_ORDER * 2 + 3:
@@ -601,30 +664,41 @@ def check_report(tf):
     close = float(df['close'].values[-1])
     sh, sl = find_swings(df)
     entries = []
-    for kind, swings, direction in (('سقف', sh, 'up'), ('کف', sl, 'down')):
+    for swings, direction in ((sh, 'up'), (sl, 'down')):
         for pos, price in swings:
             conf_idx = min(pos + SWING_ORDER, len(df) - 1)
             res = scan_level(df, conf_idx, float(price), direction)
             if res['close_idx'] is not None:
-                status = 'شکسته — کلوز از آن گذشت'
+                status = 'broken_up' if direction == 'up' else 'broken_down'
             elif res['wick_idx'] is not None:
-                status = 'ویک خورده — سطح سرِ پاست'
+                status = 'wick'
             else:
-                status = 'دست‌نخورده'
-            entries.append({'kind': kind, 'price': float(price), 'formed': df.index[pos],
-                            'status': status, 'dist': abs(float(price) - close)})
+                status = 'intact'
+            entries.append({'price': float(price), 'status': status,
+                            'dist': abs(float(price) - close)})
     above = sorted((e for e in entries if e['price'] > close), key=lambda e: e['dist'])[:4]
     below = sorted((e for e in entries if e['price'] < close), key=lambda e: e['dist'])[:4]
+    above.sort(key=lambda e: e['price'])    # نزدیک‌ترین به قیمت اول
+    below.sort(key=lambda e: -e['price'])   # نزدیک‌ترین به قیمت اول
     lines = [f"📋 <b>بررسی {fa_name} — {SYMBOL_DISPLAY}</b>", "",
              f"آخرین کندل بسته‌شده: {fmt_time_tehran(df.index[-1])} — close {fmt_price(close)}", ""]
-    for title, group in (("بالای قیمت:", above), ("زیر قیمت:", below)):
+    any_broken = any(e['status'] in ('broken_up', 'broken_down') for e in above + below)
+    for title, group in (("⬆️ بالای قیمت:", above), ("⬇️ زیر قیمت:", below)):
         lines.append(f"<b>{title}</b>")
         if not group:
-            lines.append("• سطحی در پنجره‌ی ۱۰۰۰ کندلی وجود ندارد.")
-        for e in group:
-            lines.append(f"• {fmt_price(e['price'])} — سوینگ {e['kind']} — "
-                         f"شکل‌گیری {fmt_time_tehran(e['formed'])} — {e['status']}")
+            lines.append("• ناحیه‌ای در پنجره‌ی ۱۰۰۰ کندلی وجود ندارد.")
+        for zone in _cluster_zones(group):
+            n = len(zone)
+            if n == 1:
+                head = f"سطح {fmt_price(zone[0]['price'])}"
+            else:
+                lo = min(z['price'] for z in zone)
+                hi = max(z['price'] for z in zone)
+                head = f"ناحیه {fmt_price(lo)} تا {fmt_price(hi)} ({fa(n)} سطح)"
+            lines.append(f"• {head} — {_zone_verdict(zone)}")
         lines.append("")
+    if any_broken:
+        lines.append("راهنما: «شکسته به سمت بالا» = کلوز بالای سطح | «شکسته به سمت پایین» = کلوز زیر سطح | پابرجا = هیچ کلوزی از سطح نگذشته.")
     lines.append("تعریف: سوینگ فرکتالی order=2، بافر صفر، فقط کندل بسته‌شده — همان تعریف رصد خودکار.")
     if tf == '15m':
         lines.append("تایم‌فریم 15 دقیقه فقط با همین دستور بررسی می‌شود و جزو رصد خودکار نیست.")
