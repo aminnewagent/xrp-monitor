@@ -11,7 +11,8 @@
   ✅ سطح = سوینگ تأییدشده‌ی فرکتالی (سقفی که از ۲ کندل قبل و ۲ کندل بعد بالاتر است — کف برعکس)
   ✅ شکست ویک  = سایه از سطح گذشت ولی کندل پشت سطح بسته نشد
   ✅ شکست کلوز = کندل پشت سطح بسته شد (قطعی — سطح از رصد خارج می‌شود)
-  ✅ هر سطح در هر سه تایم‌فریم رصد می‌شود؛ رخداد با تایم‌فریمِ رخداد گزارش می‌شود
+  ✅ هر سطح در هر سه تایم‌فریم رصد می‌شود؛ در پیام‌ها نام سطح همیشه تایم‌فریمِ مبدأ را نشان می‌دهد
+     و کندلِ تشخیص جداگانه اعلام می‌شود — اگر این دو متفاوت باشند، پیام صریح توضیح می‌دهد
   ✅ هر رخداد اعلام‌شده، دوباره روی داده‌ی خام بازبینی می‌شود و شمارش کلی تأییدها در پیام می‌آید
   ✅ اگر ارسال تلگرام ناموفق باشد، گزارش در ران بعدی دوباره تلاش می‌شود (صف ارسال در state)
   ❌ هیچ پیامی از تلگرام خوانده نمی‌شود (بدون دستور، بدون getUpdates)
@@ -266,6 +267,7 @@ def detect_new_events(state, tf_map, notify=True):
 def _make_event(lv, tf, df, idx, etype, direction):
     i = int(idx)
     return {'id': lv.get('id'), 'label': lv['label'], 'origin_tf': lv.get('origin_tf'),
+            'formed': lv.get('formed'), 'confirmed': lv.get('confirmed'),
             'tf': tf, 'type': etype, 'direction': direction, 'price': lv['price'],
             'candle_time': df.index[i].isoformat(),
             'o': float(df['open'].values[i]), 'h': float(df['high'].values[i]),
@@ -358,24 +360,58 @@ def count_line(state):
 
 
 # ---------- پیام‌ها ----------
+# نام خوانا برای تایم‌فریم‌ها — در بدنه‌ی پیام از این استفاده می‌شود نه برچسب کوتاه
+TF_FA_NAME = {'1h': '۱ ساعته', '4h': '۴ ساعته', '1d': 'روزانه (1D)'}
+
+
+def _tf_short(tf):
+    return {'1h': '1H', '4h': '4H', '1d': '1D'}.get(tf, tf.upper())
+
+
 def event_message(ev, state):
+    """ساختار پیام (واضح بدون نیاز به توضیح اضافه):
+       تیتر = سطح (با تایم‌فریم مبدأ) + نوع رخداد
+       بعد: «سطح چیست؟» → مبدأ و زمان سوینگ
+       بعد: «رخداد کجا؟» → کندل تشخیص با تایم‌فریمِ خودش
+       اگر مبدأ سطح و کندلِ تشخیص متفاوت‌اند، جمله‌ی «چرا کندل X؟» صریح توضیح می‌دهد."""
+    level_tf = ev.get('origin_tf') or ev['tf']
+    level_name = TF_FA_NAME.get(level_tf, _tf_short(level_tf))
+    det_name = TF_FA_NAME.get(ev['tf'], _tf_short(ev['tf']))
     ttype = 'شکست کلوز' if ev['type'] == 'close' else 'شکست ویک'
     icon = '🔴' if ev['direction'] == 'down' else '🟢'
     d_fa = {'up': 'به بالا', 'down': 'به پایین'}.get(ev['direction'], ev['direction'])
-    tf_fa = {'1h': '1H', '4h': '4H', '1d': '1D روزانه'}.get(ev['tf'], ev['tf'].upper())
+    price = fmt_price(ev['price'])
+    side_fa = 'بالای' if ev['direction'] == 'up' else 'زیر'
     lines = [
-        f"{icon} <b>{ttype} — تایم‌فریم {tf_fa}</b>",
-        f"سطح {fmt_price(ev['price'])} — {ev['label']} (خودکار)",
-        f"جهت: شکست {d_fa}",
-        f"کندل: {fmt_time_tehran(ev['candle_time'])}",
-        f"OHLC: O {fmt_price(ev['o'])} | H {fmt_price(ev['h'])} | L {fmt_price(ev['l'])} | C {fmt_price(ev['c'])}",
+        f"{icon} <b>{ev['label']} | {price} | {ttype} {d_fa}</b>",
+        "",
+        "📍 <b>سطح چیست؟</b>",
+        f"«{ev['label']}» در قیمت {price} — یعنی سوینگ {level_name}‌ی تأییدشده.",
+    ]
+    if ev.get('formed'):
+        lines.append(f"این سوینگ در کندل {fmt_time_tehran(ev['formed'])} شکل گرفته و با ۲ کندل بعد تأیید شده است.")
+    lines += [
+        "",
+        "⏱ <b>رخداد کجا؟</b>",
+        f"روی کندل {det_name} بسته‌شده — {fmt_time_tehran(ev['candle_time'])}",
+        f"OHLC کندل: O {fmt_price(ev['o'])} | H {fmt_price(ev['h'])} | L {fmt_price(ev['l'])} | C {fmt_price(ev['c'])}",
     ]
     if ev['type'] == 'close':
-        lines.append("وضعیت: کندل پشت سطح بسته شد — شکست قطعی، سطح از رصد خارج شد.")
+        lines.append(f"عبورکننده: قیمت بسته‌شدن {fmt_price(ev['c'])} — {side_fa} سطح {price}.")
     else:
-        lines.append("وضعیت: سایه از سطح گذشت ولی پشت سطح بسته نشد — سطح همچنان فعال است.")
-    lines.append("")
-    lines.append("🔍 <b>بازبینی مکانیکی روی داده‌ی خام:</b>")
+        extreme = ev['h'] if ev['direction'] == 'up' else ev['l']
+        w_fa = 'سایه‌ی بالا H' if ev['direction'] == 'up' else 'سایه‌ی پایین L'
+        lines.append(f"عبورکننده: {w_fa} {fmt_price(extreme)} — {side_fa} سطح {price}.")
+    if ev['tf'] != level_tf:
+        lines += [
+            "",
+            f"🧭 <b>چرا کندل {det_name}؟</b> این سطح از سوینگ {level_name} آمده، اما هر سطح در هر سه تایم‌فریم (1H/4H/1D) رصد می‌شود؛ یعنی در نمای {det_name} این کندل اولین عبور از سطح بوده است.",
+        ]
+    lines += ["", "🚦 وضعیت: " + (
+        "کندل پشت سطح بسته شد — شکست قطعی؛ سطح از رصد خارج شد."
+        if ev['type'] == 'close'
+        else "سایه از سطح گذشت ولی کلوز پشت سطح نبود — شکست هنوز قطعی نیست و سطح فعال مانده (اگر بعداً کلوز پشت سطح بیاید، پیام «شکست کلوز» می‌آید).")]
+    lines += ["", "🔍 <b>بازبینی مکانیکی روی داده‌ی خام:</b>"]
     for name, res, detail in ev.get('checks', []):
         mark = '✅' if res else '❌'
         lines.append(f"{mark} {name}" + (f" — {detail}" if detail else ""))
@@ -395,7 +431,9 @@ def bootstrap_message(state):
         "⚙️ <b>سیستم رصد شکست سطح فعال شد</b> — XRP/USDT\n"
         "تایم‌فریم‌ها: 1H / 4H / 1D (روزانه)\n\n"
         f"سوینگ‌های خودکار ثبت شد: 1H: {fa(per['1h'])} سطح | 4H: {fa(per['4h'])} سطح | 1D: {fa(per['1d'])} سطح\n"
-        "هر سطح در هر سه تایم‌فریم رصد می‌شود.\n\n"
+        "هر سطح در هر سه تایم‌فریم رصد می‌شود.\n"
+        "در پیام‌ها: نام سطح همیشه تایم‌فریمِ ساخت سطح را نشان می‌دهد و کندلِ رخداد جداگانه اعلام می‌شود؛\n"
+        "اگر این دو متفاوت باشند، پیام صریح توضیح می‌دهد.\n\n"
         "تعریف‌ها: سطح = سوینگ تأییدشده‌ی فرکتالی؛ "
         "شکست ویک = عبور سایه از سطح؛ شکست کلوز = بسته‌شدن کندل پشت سطح.\n"
         "شکست‌های تاریخیِ قبل از این لحظه اطلاع داده نمی‌شوند — شمارش از صفر شروع می‌شود.\n\n"
@@ -420,8 +458,9 @@ def status_report(state, tf_map):
         lines.append("آخرین رخدادها:")
         for ev in le[-5:]:
             ttype = 'کلوز' if ev['type'] == 'close' else 'ویک'
-            tf_fa = {'1h': '1H', '4h': '4H', '1d': '1D'}.get(ev['tf'], ev['tf'].upper())
-            lines.append(f"• {ttype} {tf_fa} — {fmt_price(ev['price'])} — {fmt_time_tehran(ev['candle_time'])} "
+            tf_fa = _tf_short(ev['tf'])
+            lines.append(f"• {ev['label']} — {fmt_price(ev['price'])} — شکست {ttype} روی کندل {tf_fa} — "
+                         f"{fmt_time_tehran(ev['candle_time'])} "
                          f"({'تأیید شد' if ev.get('verified') else 'نیازمند بررسی'})")
     else:
         lines.append("رخدادی ثبت نشده.")
