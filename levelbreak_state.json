@@ -23238,12 +23238,12 @@
           "close_break": null
         },
         "4h": {
-          "scanned_through": "2026-12-27T10:00:00",
+          "scanned_through": "2026-12-27T04:00:00",
           "wick_break": null,
           "close_break": null
         },
         "1d": {
-          "scanned_through": "2026-12-27T10:00:00",
+          "scanned_through": "2026-12-26T00:00:00",
           "wick_break": null,
           "close_break": null
         }
