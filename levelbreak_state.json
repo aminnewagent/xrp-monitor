@@ -23373,12 +23373,12 @@
           "close_break": null
         },
         "4h": {
-          "scanned_through": "2026-12-27T19:00:00",
+          "scanned_through": "2026-12-27T16:00:00",
           "wick_break": null,
           "close_break": null
         },
         "1d": {
-          "scanned_through": "2026-12-27T19:00:00",
+          "scanned_through": "2026-12-26T00:00:00",
           "wick_break": null,
           "close_break": null
         }
@@ -23395,7 +23395,7 @@
       "added_at": "2026-12-27T20:00:42",
       "tf_states": {
         "1h": {
-          "scanned_through": "2026-12-27T16:00:00",
+          "scanned_through": "2026-12-27T19:00:00",
           "wick_break": null,
           "close_break": null
         },
@@ -23405,7 +23405,7 @@
           "close_break": null
         },
         "1d": {
-          "scanned_through": "2026-12-27T16:00:00",
+          "scanned_through": "2026-12-26T00:00:00",
           "wick_break": null,
           "close_break": null
         }
